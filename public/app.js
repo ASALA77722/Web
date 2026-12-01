@@ -13,3 +13,13 @@ document.getElementById('prevMobile')?.addEventListener('click', () => {
 document.getElementById('prevDesktop')?.addEventListener('click', () => {
   document.getElementById('preview')?.classList.remove('mobile');
 });
+// Le jeton de récupération n'est présent que dans le fragment, jamais dans la requête GET.
+const resetToken = document.getElementById('resetToken');
+if (resetToken) {
+  const token = window.location.hash.slice(1);
+  if (/^[a-f0-9]{64}$/.test(token)) resetToken.value = token;
+  if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search);
+  document.getElementById('resetForm').addEventListener('submit', event => {
+    if (!resetToken.value) { event.preventDefault(); alert('Ouvrez le lien complet reçu par email ou demandez un nouveau lien.'); }
+  });
+}

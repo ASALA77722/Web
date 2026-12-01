@@ -3,7 +3,7 @@ const { esc, money, SECTORS, TEMPLATES } = require('./lib');
 
 function layout({ title, desc, body, user, pricing, active = '' }) {
   const nav = user
-    ? `<a href="/app">Mon espace</a><a href="/app/abonnement">Abonnement</a><a href="/deconnexion">Déconnexion</a>`
+    ? `<a href="/app">Mon espace</a><a href="/app/abonnement">Abonnement</a><form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>`
     : `<a href="/connexion">Connexion</a><a class="btn btn-primary" href="/inscription">Commencer gratuitement</a>`;
   return `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

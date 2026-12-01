@@ -110,6 +110,16 @@ const net = require('node:net');
     assert.equal((await admin.post('/admin/finances/depense',{label:'Test',amount:'-1',category:'api'})).status,400);
     assert.ok((await admin.get('/admin/finances')).text.includes('scenarioForm'));
     assert.equal((await a.post('/app/parametres/supprimer-compte',{password:'faux'})).status,403);
+    assert.equal((await a.post('/app/parametres/mot-de-passe',{current_password:'faux',new_password:'newpassword'})).status,403);
+    assert.equal((await a.post('/app/parametres/mot-de-passe',{current_password:'password123',new_password:'newpassword'})).location,'/connexion?reset=1');
+    assert.equal((await a.get('/app')).status,302);
+    assert.equal((await a.post('/connexion',{email:'a@example.fr',password:'newpassword'})).location,'/app');
+    assert.ok(JSON.parse((await a.get('/app/parametres/export')).text).audit_events.some(e=>e.action==='mot de passe modifié'));
+    assert.equal((await b.get('/deconnexion')).status,200);
+    assert.equal((await b.get('/app')).status,200); // GET ne doit pas déconnecter.
+    assert.equal((await b.post('/deconnexion',{})).location,'/');
+    assert.equal((await b.get('/app')).status,302);
+    assert.equal((await b.post('/connexion',{email:'b@example.fr',password:'password123'})).location,'/app');
     assert.equal((await b.post('/app/parametres/supprimer-compte',{password:'password123'})).status,302);
     assert.equal((await b.get('/app')).status,302);
 

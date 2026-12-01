@@ -236,6 +236,25 @@ for (const [column, definition] of Object.entries({ duration: 'INTEGER NOT NULL 
   if (!reservationColumns.has(column)) db.exec(`ALTER TABLE reservations ADD COLUMN ${column} ${definition}`);
 }
 
+// Journal minimal : pas de mot de passe, jeton, donnée bancaire ou clé.
+db.exec(`CREATE TABLE IF NOT EXISTS audit_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, action TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+); CREATE INDEX IF NOT EXISTS audit_events_user ON audit_events(user_id, id);`);
+
+// Paiement expérimental : données strictement séparées de la comptabilité réelle.
+db.exec(`CREATE TABLE IF NOT EXISTS test_payment_offers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'offerte',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_test_offer_per_project ON test_payment_offers(project_id);
+CREATE TABLE IF NOT EXISTS test_payment_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, offer_id INTEGER UNIQUE NOT NULL, request_key TEXT UNIQUE NOT NULL,
+  stripe_id TEXT UNIQUE, checkout_url TEXT, status TEXT NOT NULL DEFAULT 'création', created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS test_payment_events (event_id TEXT PRIMARY KEY, offer_id INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+
 // Tarifs par défaut (administrables depuis /admin/tarifs)
 const DEFAULT_PRICING = {
   site_essentiel: '349', site_pro: '690', site_premium: '1190', site_ecommerce: '1490',
@@ -271,10 +290,11 @@ if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
   const crypto = require('crypto');
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(process.env.ADMIN_PASSWORD, salt, 64).toString('hex');
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(process.env.ADMIN_EMAIL);
+  const adminEmail = process.env.ADMIN_EMAIL.trim().toLowerCase();
+  const existing = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(adminEmail);
   if (!existing) {
     db.prepare("INSERT INTO users (email, password_hash, name, role, plan) VALUES (?, ?, 'Administrateur', 'admin', 'business')")
-      .run(process.env.ADMIN_EMAIL, salt + ':' + hash);
+      .run(adminEmail, salt + ':' + hash);
     console.log('Compte administrateur créé : ' + process.env.ADMIN_EMAIL);
   }
 }

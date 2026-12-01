@@ -1,31 +1,33 @@
 # Plateforme Pro — état du projet
 
-> **Prototype fonctionnel, non prêt pour une commercialisation ou une mise en production.** Les paiements, les abonnements payants, l'envoi d'emails, une véritable IA et la publication de sites ne sont pas intégrés. Aucun achat ou abonnement payant n'a été souscrit pendant ce travail. Les tarifs affichés sont des hypothèses, pas des offres achetables.
+> **Prototype fonctionnel, non prêt pour une commercialisation ou une mise en production.** Les paiements réels, les abonnements payants, une véritable IA et la publication de sites ne sont pas intégrés. Un parcours Stripe strictement en mode test et l’envoi SMTP pour la récupération de compte sont préparés, mais aucun fournisseur externe n’a été configuré ni testé. Aucun achat ou abonnement payant n'a été souscrit pendant ce travail. Les tarifs affichés sont des hypothèses, pas des offres achetables.
 
 ## A. Audit initial
 
-Le dépôt initial, à la révision `37fb50e`, ne contenait qu'un README et aucun code applicatif, base de données, route ou intégration. Il n'y avait donc pas de fonctionnalité ou de donnée existante à conserver. La nouvelle application utilise Node.js 22, Express 5 et SQLite via `node:sqlite` (API encore expérimentale dans Node 22), sans service payant. Avant une mise à jour, sauvegarder la base ; des migrations additives créent les tables et colonnes manquantes au démarrage.
+Express, SQLite, Nodemailer et le SDK Stripe sont les dépendances principales de la version actuelle. Le dépôt initial, à la révision `37fb50e`, ne contenait qu'un README et aucun code applicatif, base de données, route ou intégration. Il n'y avait donc pas de fonctionnalité ou de donnée existante à conserver. La nouvelle application utilise Node.js 22, Express 5 et SQLite via `node:sqlite` (API encore expérimentale dans Node 22), sans service payant. Avant une mise à jour, sauvegarder la base ; des migrations additives créent les tables et colonnes manquantes au démarrage.
 
 ## B. Modifications réalisées
 
 - Site public, navigation, présentation, tarifs indicatifs, FAQ, contact, pages sectorielles, textes légaux à compléter, sitemap et robots.
-- Inscription, connexion, sessions, séparation des rôles, espace utilisateur et administration.
+- Inscription, connexion et déconnexion par POST, sessions, changement de mot de passe, récupération via SMTP optionnel, journal d’événements minimal, rôles, espace utilisateur et administration.
 - Configurateur de projet en 12 étapes, stockage SQLite, reprise et demande de devis ; estimation basée sur des tarifs administrables.
 - Éditeur de sections : texte, couleur, police, image HTTPS, bouton/lien, ordre, aperçu, historique et export HTML ; CRM simple, documents texte, devis/factures rudimentaires, catalogue et outils de texte locaux.
 - Réservations : services, plages hebdomadaires et lien public activable, créneaux UTC, demandes et protection contre les chevauchements ; sans notification ni paiement.
 - Simulateur financier avec quantités, tarifs, commissions hypothétiques, coûts et remboursements modifiables.
+- Parcours Stripe **exclusivement de test** pour une offre fictive de site, webhook signé et idempotent, données séparées des revenus réels.
+- Sauvegarde SQLite cohérente et fichier Docker préparé (Docker non testé ici).
 - Vue d'administration des utilisateurs, demandes de sites détaillées et leur statut, tarifs, dépenses, partenaires et support ; simulateur indicatif.
 - Projets internes et tâches, modification de contacts et de produits, échange de messages de support dans l’espace client, export JSON des données et suppression du compte avec confirmation par mot de passe.
 - Interface responsive avec thème clair/sombre, menu mobile et CSS local.
 
 ## C. Fonctions effectivement vérifiées
 
-Les tests automatisés exercent les routes publiques et privées principales, inscription et connexion de deux comptes, refus de l'administration à un utilisateur ordinaire, refus d'une origine tierce, les 12 étapes du configurateur, reprise et enregistrement, création et modification des sections, annuler/rétablir, ordre, export HTML et isolation entre utilisateurs, création d'un client et d'un produit, création et téléchargement d'un devis et protection du téléchargement, saisie et demandes publiques de réservation, contrôle de chevauchement et requêtes simultanées, génération d'un modèle de texte, création d'une demande et échanges de support, projets et tâches avec isolation entre comptes, administration et gel des demandes de sites, modification de contacts et produits, export et suppression de compte, simulation financière, validation des tarifs et des données, et refus des achats et de la réinitialisation non configurés. Les résultats ne constituent pas une validation exhaustive de chaque bouton ni une garantie de sécurité ou de conformité.
+Les tests automatisés exercent les routes publiques et privées principales, inscription et connexion de deux comptes, refus de l'administration à un utilisateur ordinaire, refus d'une origine tierce, les 12 étapes du configurateur, reprise et enregistrement, création et modification des sections, annuler/rétablir, ordre, export HTML et isolation entre utilisateurs, création d'un client et d'un produit, création et téléchargement d'un devis et protection du téléchargement, saisie et demandes publiques de réservation, contrôle de chevauchement et requêtes simultanées, génération d'un modèle de texte, création d'une demande et échanges de support, projets et tâches avec isolation entre comptes, administration et gel des demandes de sites, modification de contacts et produits, export et suppression de compte, simulation financière, validation des tarifs et des données, refus des achats et de la réinitialisation non configurés, changement de mot de passe et révocation des sessions, ainsi que les parcours de récupération SMTP et paiement Stripe test auprès de serveurs locaux factices. Les résultats ne constituent pas une validation exhaustive de chaque bouton ni une garantie de sécurité ou de conformité.
 
 ## D. Fonctions incomplètes et limites
 
 - **Site et configurateur** : l'inscription est requise avant l'enregistrement ; certaines étapes ne sont pas complètement validées. Les six styles sont des indications, pas des modèles de sites exploitables. Il manque des aperçus de modèles, la sauvegarde automatique, l’hébergement des médias, une galerie, une édition multipage et la publication réelle. L’export HTML est une seule page ; les images restent hébergées à leurs URL HTTPS. L’historique conserve les 30 dernières modifications en base. Les estimations doivent être revues avant tout engagement ; le coût de production et la rentabilité ne sont pas calculés.
-- **Commerce** : les demandes de site sont des demandes manuelles, pas des paiements ; aucune prestation n'est livrée automatiquement. Les abonnements, achats de crédits et maintenance sont bloqués ; annulation, renouvellement, remboursements et quotas par offre manquent. Le catalogue et les commandes sont internes, sans vitrine publique, livraison ou paiement.
+- **Commerce** : les demandes de site sont des demandes manuelles, pas des paiements ; aucune prestation n'est livrée automatiquement. Un parcours Stripe limité aux clés de test existe, mais aucun paiement réel n’est possible et il n’a pas été validé auprès de Stripe. Les abonnements, achats de crédits et maintenance sont bloqués ; annulation, renouvellement, remboursements et quotas par offre manquent. Le catalogue et les commandes sont internes, sans vitrine publique, livraison ou paiement.
 - **Gestion** : CRM, réservations et documents sont partiels ; pas de calendrier visuel, de gestion des fuseaux locaux ou d’envoi de notifications ; le module de réservation affiche uniquement des créneaux UTC, avec une plage par jour. La gestion des projets et tâches et l’envoi de devis restent incomplets. Les documents de devis et factures sont de simples fichiers texte : ils ne garantissent pas les obligations légales ou comptables. Ne pas les utiliser comme facturation conforme sans vérification et développement complémentaires.
 - **Outils de texte** : modèles déterministes locaux, **pas une intelligence artificielle** ; un crédit par génération, sans API externe. Les achats de crédits sont désactivés.
 - **Studio** : éditeur Canvas et export PNG implémentés mais pas validés dans un navigateur lors de cette intervention ; il ne s'agit pas d'un studio graphique complet.
@@ -36,7 +38,7 @@ Les tests automatisés exercent les routes publiques et privées principales, in
 
 ## E. Intégrations externes manquantes
 
-Il faut développer et tester les intégrations avant de les activer : prestataire de paiement (compte, clés, webhooks vérifiés, mode test et contrats), service d'email (compte, domaine et authentification), fournisseur IA éventuel (accord, clés et suivi des coûts), hébergement de sites et sauvegardes, ainsi que contrats et conditions des partenaires. La présence d'une clé ne suffit pas : aucun adaptateur de ces services n'est actuellement implémenté. Aucune clé ne doit être saisie dans les réglages ou versionnée.
+SMTP est implémenté uniquement pour la récupération de mot de passe, et Stripe uniquement pour un paiement **fictif de test** ; ils ont été testés avec des serveurs locaux simulés, pas avec de vrais fournisseurs. Il manque les comptes, la configuration, les tests de bout en bout réels et la validation contractuelle. Les clés Stripe live sont rejetées : paiement réel, abonnements, remboursements et renouvellements restent à développer. Il manque également un fournisseur IA éventuel, la publication de sites, les sauvegardes hors site et les contrats partenaires. Ne pas versionner les secrets ni les saisir dans l’interface.
 
 ## F. Tarification
 
@@ -44,17 +46,18 @@ Les valeurs initiales sont définies dans `db.js` et stockées dans la table `pr
 
 ## G. Sécurité
 
-Mots de passe hachés avec scrypt et sel ; identifiants de session aléatoires stockés en base, cookie signé HttpOnly/SameSite, `Secure` lorsque `BASE_URL` est HTTPS ; rôles serveur et vérification de propriété sur les sections et téléchargements testés ; contrôle d'origine des POST, limitation locale des tentatives sensibles, échappement HTML et quelques en-têtes de sécurité. La récupération de mot de passe est désactivée plutôt que de divulguer un jeton. En production un secret de session long et `BASE_URL` HTTPS sont exigés.
+Mots de passe hachés avec scrypt et sel ; identifiants de session aléatoires stockés en base, cookie signé HttpOnly/SameSite, `Secure` lorsque `BASE_URL` est HTTPS ; rôles serveur et vérification de propriété sur les sections et téléchargements testés ; contrôle d'origine des POST, limitation locale des tentatives sensibles, échappement HTML et quelques en-têtes de sécurité. La récupération SMTP est désactivée par défaut ; lorsqu’elle est configurée, le lien est à usage unique, expire après 30 minutes, seul le condensat est enregistré et les sessions sont révoquées après changement. Un journal minimal enregistre certains événements sans mot de passe ni jeton. En production un secret de session long et `BASE_URL` HTTPS sont exigés.
 
-Ces protections sont une base seulement : audit de sécurité indépendant, tests d'accès sur toutes les routes, validation serveur complète, protection anti-abus distribuée, rotation/révocation des sessions, sauvegardes chiffrées, gestion des secrets, journalisation et conformité RGPD restent nécessaires. Le limiteur en mémoire ne convient pas à plusieurs instances et SQLite ne constitue pas à lui seul une architecture haute disponibilité.
+Ces protections sont une base seulement : audit de sécurité indépendant, tests d'accès sur toutes les routes, validation serveur complète, protection anti-abus distribuée, sauvegardes chiffrées hors site, gestion des secrets, journalisation exhaustive et conformité RGPD restent nécessaires. Le limiteur en mémoire ne convient pas à plusieurs instances et SQLite ne constitue pas à lui seul une architecture haute disponibilité.
 
 ## H. Tests
 
-- `npm test` : tests d'intégration HTTP automatisés réussis sur une base temporaire isolée.
+- `npm test` : tests HTTP, migrations, SMTP local factice, Stripe local simulé, sauvegarde SQLite WAL et configuration de production sur des bases temporaires isolées.
 - `node --check` : fichiers serveur, base, éditeur, réservations, utilitaires, vues et scripts client sans erreur de syntaxe.
+- SMTP simulé : expiration, usage unique et révocation des sessions ; Stripe simulé : signature, montants serveur, rejeu, clés live rejetées et absence de revenus réels. Pas de validation auprès d’un fournisseur externe.
 - Migration additive automatisée (`tests/migration.js`) sur une ancienne base SQLite : conservation d’un devis et d’une section, annulation après migration.
 - `npm audit --omit=dev` : aucune vulnérabilité signalée à l'exécution de la commande.
-- Non effectués : revue exhaustive des boutons et routes, tests réels sur iPhone/Android ou navigateur desktop, console, accessibilité, charge, paiement test, export PNG et intégrations externes. Le responsive est défini en CSS mais n'est pas certifié sur appareils réels.
+- Non effectués : image Docker, vraie livraison SMTP, vrai compte Stripe, revue exhaustive des boutons et routes, tests réels sur iPhone/Android ou navigateur desktop, console, accessibilité, charge, paiement test chez Stripe, export PNG et intégrations externes. Le responsive est défini en CSS mais n'est pas certifié sur appareils réels.
 
 ## I. Lancement et déploiement
 
@@ -68,7 +71,27 @@ npm start
 
 Ouvrir `http://localhost:3000`. La base locale `data.db` est créée au premier démarrage et ignorée par Git. Le fichier `.env.example` documente les variables, mais **n'est pas chargé automatiquement** : les exporter dans le shell ou utiliser le mécanisme de l'hébergeur. Pour créer le premier administrateur, fournir `ADMIN_EMAIL` et `ADMIN_PASSWORD` avant le premier lancement ; aucun compte administrateur par défaut n'est créé. Ne pas partager ces valeurs ni les placer dans Git.
 
-Avant un déploiement public : terminer les points de sécurité et de conformité ci-dessus, choisir une infrastructure autorisée avec HTTPS et stockage persistant sauvegardé, définir un `SESSION_SECRET` aléatoire d'au moins 32 caractères, `BASE_URL` avec l'URL HTTPS publique et `NODE_ENV=production`. Protéger les données et le fichier SQLite, tester la restauration et documenter les coûts ; ne pas supposer qu'un hébergement gratuit est permanent. Le serveur écoute sur `0.0.0.0` et le port `PORT`.
+Avant un déploiement public : terminer les points de sécurité et de conformité ci-dessus, choisir une infrastructure autorisée avec HTTPS et stockage persistant sauvegardé, définir un `SESSION_SECRET` aléatoire d'au moins 32 caractères, `BASE_URL` avec l'URL HTTPS publique et `NODE_ENV=production`. Protéger les données et le fichier SQLite, tester la restauration et documenter les coûts ; ne pas supposer qu'un hébergement gratuit est permanent. Le serveur écoute sur `0.0.0.0` et le port `PORT`. Le proxy HTTPS doit transmettre l’en-tête `Host` public correspondant exactement à `BASE_URL` : les formulaires POST vérifient l’origine.
+
+### Email optionnel
+
+Pour la récupération de mot de passe uniquement, configurer `EMAIL_ENABLED=true`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` et, si nécessaire, `SMTP_USER`/`SMTP_PASS` à l’aide d’un gestionnaire de secrets. `SMTP_SECURE=true` active TLS implicite ; sinon STARTTLS est exigé. Configurer un expéditeur autorisé et tester la réception et la délivrabilité avec votre propre fournisseur. Les autres notifications ne sont pas envoyées. Le mode SMTP non chiffré est réservé aux tests locaux automatisés.
+
+### Stripe : tests seulement
+
+Après création et configuration de votre compte de test **sans achat**, définir `STRIPE_TEST_ENABLED=true`, `STRIPE_SECRET_KEY` avec une clé `sk_test_…`, `STRIPE_WEBHOOK_SECRET` et `BASE_URL` HTTPS ; enregistrer `/webhooks/stripe-test` pour les événements `checkout.session.completed` et `checkout.session.async_payment_succeeded` en mode test. L’administrateur peut créer une offre fictive depuis une demande de site, puis l’utilisateur ouvrir Checkout test. Seul un webhook signé, avec montant et devise correspondants, confirme le statut de test ; un retour navigateur ne suffit pas. Les montants test ne sont pas comptabilisés comme revenus. Les clés `sk_live_…` sont refusées, les sessions expirées et échecs de paiement ne sont pas encore gérés complètement ; pas de facturation réelle ni d’abonnement. Cette intégration n’a pas été testée avec Stripe lui-même.
+
+### Sauvegarde et conteneur
+
+Créer une sauvegarde cohérente, même lorsque SQLite est en mode WAL, vers un **nouveau fichier** :
+
+```sh
+DB_PATH=/chemin/base.db npm run backup -- /chemin/protege/sauvegarde.db
+```
+
+Le fichier est créé en mode `0600`, n’écrase pas une destination existante et contient des données personnelles : stocker une copie chiffrée hors site et tester la restauration. Pour restaurer, arrêter toutes les instances, restaurer dans un répertoire vide avec les bonnes permissions et pointer `DB_PATH` sur la copie ; ne pas mélanger une sauvegarde avec les anciens fichiers WAL/SHM.
+
+Un `Dockerfile` est fourni : `docker build -t plateforme-pro .`, puis lancer le conteneur avec `NODE_ENV=production`, les variables nécessaires fournies hors Git, un volume persistant accessible à l’utilisateur `node` pour `/data`, et un proxy HTTPS. **L’image Docker n’a pas été construite ou testée dans cet environnement** ; vérifier son fonctionnement, son volume et les sauvegardes avant de la déployer.
 
 ## J. Prochaines priorités
 

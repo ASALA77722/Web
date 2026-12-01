@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node tests/integration.js && node tests/migration.js"
+    "test": "node tests/integration.js && node tests/migration.js && node tests/mail-integration.js && node tests/payment-integration.js && node tests/backup.js && node tests/production.js",
+    "backup": "node scripts/backup.js"
   },
   "repository": {
     "type": "git",
@@ -20,6 +21,8 @@
   },
   "homepage": "https://github.com/ASALA77722/Web#readme",
   "dependencies": {
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "nodemailer": "^10.6.2",
+    "stripe": "^23.2.0"
   }
 }
