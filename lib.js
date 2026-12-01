@@ -65,21 +65,9 @@ function spendCredits(userId, amount, reason) {
   addCredits(userId, -amount, reason);
   return true;
 }
-// Calcul du prix d'un projet configuré à partir des tarifs administrables
+// Le détail et le total utilisent une seule source de calcul.
 function calcProjectPrice(cfg, pricing) {
-  const baseMap = { 'Site vitrine': 'site_essentiel', 'Site professionnel': 'site_pro', 'Site e-commerce': 'site_ecommerce', 'Portfolio': 'site_pro', 'Site de réservation': 'site_pro', 'Landing page': 'site_essentiel', 'Site sur mesure': 'site_premium' };
-  let total = Number(pricing[baseMap[cfg.site_type] || 'site_pro'] ?? 690);
-  const pages = JSON.parse(cfg.pages || '[]');
-  const basePages = ['Landing page', 'Site vitrine'].includes(cfg.site_type) ? 1 : cfg.site_type === 'Site sur mesure' ? 10 : 5;
-  if (pages.length > basePages) total += (pages.length - basePages) * Number(pricing.page_supplementaire ?? 59);
-  const feats = JSON.parse(cfg.features || '[]');
-  if (feats.includes('Boutique')) total += Number(pricing.option_boutique ?? 300);
-  if (feats.includes('Paiement en ligne')) total += Number(pricing.option_paiement ?? 150);
-  if (feats.includes('Réservation')) total += Number(pricing.option_reservation ?? 120);
-  if (feats.includes('Espace client')) total += Number(pricing.option_espace_client ?? 180);
-  if (feats.includes('Multilingue')) total += Number(pricing.option_multilingue ?? 120);
-  if (feats.includes('Chat')) total += Number(pricing.option_chat ?? 90);
-  return Math.round(total * 100) / 100;
+  return require('./project-passport').estimate(cfg, pricing).total;
 }
 const SECTORS = ['Restaurant', 'Artisan', 'Coiffeur', 'Garage', 'Entreprise de services', 'Boutique', 'Immobilier', 'Santé et bien-être', 'Association', 'Consultant', 'Photographe', 'Autre'];
 const OBJECTIVES = ['Présenter mon entreprise', 'Obtenir des demandes de devis', 'Vendre des produits', 'Prendre des réservations', 'Présenter mes réalisations', 'Développer ma visibilité', 'Créer une plateforme particulière'];

@@ -10,7 +10,7 @@ Express, SQLite, Nodemailer et le SDK Stripe sont les dépendances principales d
 
 - Site public, navigation, présentation, tarifs indicatifs, FAQ, contact, pages sectorielles, textes légaux à compléter, sitemap et robots.
 - Inscription, connexion et déconnexion par POST, sessions, changement de mot de passe, récupération via SMTP optionnel, journal d’événements minimal, rôles, espace utilisateur et administration.
-- Configurateur de projet en 12 étapes, stockage SQLite, reprise et demande de devis ; estimation basée sur des tarifs administrables.
+- Configurateur de projet en 12 étapes, stockage SQLite, reprise et demande de devis ; estimation basée sur des tarifs administrables. Passeport privé accessible depuis les projets : préparation déclarative, calcul détaillé et plan d’action déterministe selon l’activité et l’objectif, téléchargeable en texte.
 - Éditeur de sections : texte, couleur, police, image HTTPS, bouton/lien, ordre, aperçu, historique et export HTML ; CRM simple, documents texte, devis/factures rudimentaires, catalogue et outils de texte locaux.
 - Réservations : services, plages hebdomadaires et lien public activable, créneaux UTC, demandes et protection contre les chevauchements ; sans notification ni paiement.
 - Simulateur financier avec quantités, tarifs, commissions hypothétiques, coûts et remboursements modifiables.
@@ -36,13 +36,15 @@ Les tests automatisés exercent les routes publiques et privées principales, in
 - **Support et RGPD** : échanges textuels dans l'application uniquement, sans email ni pièce jointe. L'export JSON couvre les données rattachées au compte, sans garantir la portabilité de toutes les données hors compte. La suppression du compte est disponible mais les obligations de conservation et l'effacement complet doivent être audités. Les mentions légales et conditions sont des ébauches à compléter et faire valider.
 - **Croissance** : pas de suivi d'acquisition, d'automatisation, de recommandations opérationnelles ni de comparaison de prix concurrentielle vérifiée ; aucune donnée de marché externe n'a été validée ici. Une comparaison devra relever source, date, devise, périodicité, limites et frais pour des offres réellement comparables.
 
+Le passeport utilise uniquement les réponses enregistrées, sans IA ni service externe. La liste indique les informations déclarées et ne mesure pas la qualité du projet. Ce document ne constitue pas un audit, une garantie de résultat ou un devis définitif. Les options non tarifées peuvent demander un devis complémentaire ; les frais de tiers et la TVA restent à confirmer. Le téléchargement est un fichier texte, pas un PDF. Les projets antérieurs gardent leur estimation enregistrée mais ne disposent pas de son détail historique.
+
 ## E. Intégrations externes manquantes
 
 SMTP est implémenté uniquement pour la récupération de mot de passe, et Stripe uniquement pour un paiement **fictif de test** ; ils ont été testés avec des serveurs locaux simulés, pas avec de vrais fournisseurs. Il manque les comptes, la configuration, les tests de bout en bout réels et la validation contractuelle. Les clés Stripe live sont rejetées : paiement réel, abonnements, remboursements et renouvellements restent à développer. Il manque également un fournisseur IA éventuel, la publication de sites, les sauvegardes hors site et les contrats partenaires. Ne pas versionner les secrets ni les saisir dans l’interface.
 
 ## F. Tarification
 
-Les valeurs initiales sont définies dans `db.js` et stockées dans la table `pricing`. L'administrateur peut les modifier à `/admin/tarifs`, y compris les prix des sites, options du configurateur, plans, packs et taux indicatifs. La page ne garantit ni marge ni disponibilité ; les quotas ne sont pas administrables et les offres payantes sont bloquées. Un changement dans les valeurs par défaut ne remplace pas une valeur déjà stockée.
+Les valeurs initiales sont définies dans `db.js` et stockées dans la table `pricing`. L'administrateur peut les modifier à `/admin/tarifs`, y compris les prix des sites, options du configurateur, plans, packs et taux indicatifs. La page ne garantit ni marge ni disponibilité ; les quotas ne sont pas administrables et les offres payantes sont bloquées. Un changement dans les valeurs par défaut ne remplace pas une valeur déjà stockée. Le passeport d’un brouillon utilise les tarifs actuels ; à l’envoi de la demande, total et détail sont sauvegardés ensemble et ne changent pas lorsque les tarifs évoluent. Les options tarifées sont ajoutées au prix de base ; leurs inclusions doivent être confirmées.
 
 ## G. Sécurité
 
@@ -52,7 +54,7 @@ Ces protections sont une base seulement : audit de sécurité indépendant, test
 
 ## H. Tests
 
-- `npm test` : tests HTTP, migrations, SMTP local factice, Stripe local simulé, sauvegarde SQLite WAL et configuration de production sur des bases temporaires isolées.
+- `npm test` : calcul détaillé du passeport, isolement entre comptes et téléchargement, stabilité de l’estimation après changement des tarifs, demandes anciennes, tests HTTP, migrations, SMTP local factice, Stripe local simulé, sauvegarde SQLite WAL et configuration de production sur des bases temporaires isolées.
 - `node --check` : fichiers serveur, base, éditeur, réservations, utilitaires, vues et scripts client sans erreur de syntaxe.
 - SMTP simulé : expiration, usage unique et révocation des sessions ; Stripe simulé : signature, montants serveur, rejeu, clés live rejetées et absence de revenus réels. Pas de validation auprès d’un fournisseur externe.
 - Migration additive automatisée (`tests/migration.js`) sur une ancienne base SQLite : conservation d’un devis et d’une section, annulation après migration.

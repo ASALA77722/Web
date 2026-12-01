@@ -216,6 +216,10 @@ for (const table of ['quotes', 'invoices']) {
   if (!columns.some(c => c.name === 'client_name')) db.exec(`ALTER TABLE ${table} ADD COLUMN client_name TEXT NOT NULL DEFAULT ''`);
 }
 
+// Instantané des tarifs : ne pas modifier l'estimation d'une demande déjà transmise.
+const projectColumns = new Set(db.prepare('PRAGMA table_info(projects)').all().map(c => c.name));
+if (!projectColumns.has('price_snapshot')) db.exec("ALTER TABLE projects ADD COLUMN price_snapshot TEXT NOT NULL DEFAULT ''");
+
 // Ajouts de l'éditeur : migration additive pour les sections existantes.
 const sectionColumns = new Set(db.prepare('PRAGMA table_info(site_sections)').all().map(c => c.name));
 for (const [column, definition] of Object.entries({ image_url: "TEXT NOT NULL DEFAULT ''", image_alt: "TEXT NOT NULL DEFAULT ''", button_text: "TEXT NOT NULL DEFAULT ''", button_url: "TEXT NOT NULL DEFAULT ''", font: "TEXT NOT NULL DEFAULT 'sans'", spacing: "INTEGER NOT NULL DEFAULT 24" })) {

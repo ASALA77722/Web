@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node tests/integration.js && node tests/migration.js && node tests/mail-integration.js && node tests/payment-integration.js && node tests/backup.js && node tests/production.js",
+    "test": "node tests/passport.js && node tests/integration.js && node tests/migration.js && node tests/mail-integration.js && node tests/payment-integration.js && node tests/backup.js && node tests/production.js",
     "backup": "node scripts/backup.js"
   },
   "repository": {

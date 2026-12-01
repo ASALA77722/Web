@@ -9,6 +9,7 @@ const E = require('./editor');
 const B = require('./booking');
 const Mail = require('./mail');
 const Payments = require('./payments');
+const Passport = require('./project-passport');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -225,8 +226,9 @@ function cfgForm(step, proj, pricing) {
     case 9: return `<h2>Étape 9 — Référencement</h2><label>Titre SEO<input name="seo_title" value="${L.esc(seo.title || '')}" placeholder="Ex : Restaurant à Paris — Cuisine maison"></label><label>Description SEO<input name="seo_desc" value="${L.esc(seo.desc || '')}"></label><label>Localisation<input name="seo_local" value="${L.esc(seo.local || '')}"></label>`;
     case 10: return `<h2>Étape 10 — Domaine & hébergement</h2><p class="muted">Aucun domaine gratuit ni hébergement permanent gratuit n’est promis. Choisissez une option :</p><label class="check"><input type="radio" name="hosting" value="Je possède déjà un domaine" ${dom.hosting === 'Je possède déjà un domaine' ? 'checked' : ''}> Je possède déjà un domaine</label><label class="check"><input type="radio" name="hosting" value="Achat d’un domaine à prévoir" ${dom.hosting === 'Achat d’un domaine à prévoir' ? 'checked' : ''}> Achat d’un domaine à prévoir (coût annuel selon extension)</label><label class="check"><input type="radio" name="hosting" value="Hébergement à prévoir" ${dom.hosting === 'Hébergement à prévoir' ? 'checked' : ''}> Hébergement à prévoir (forfait mensuel selon prestataire)</label>`;
     case 11: {
-      const price = L.calcProjectPrice(P, pricing);
-      return `<h2>Étape 11 — Récapitulatif</h2><ul class="mini-list"><li>Activité : ${L.esc(P.sector || '—')}</li><li>Objectif : ${L.esc(P.objective || '—')}</li><li>Type : ${L.esc(P.site_type || '—')}</li><li>Pages : ${pages.map(L.esc).join(', ') || '—'}</li><li>Modèle : ${L.esc(P.template || '—')}</li><li>Fonctionnalités : ${feats.map(L.esc).join(', ') || '—'}</li><li>Identité : ${L.esc(JSON.stringify(idn))}</li><li>Éléments disponibles : ${L.esc(Object.entries(cont).filter(([k,v]) => v).map(([k]) => k).join(', ') || '—')}</li><li>SEO : ${L.esc(JSON.stringify(seo))}</li><li>Domaine et hébergement : ${L.esc(dom.hosting || '—')}</li></ul><p class="price">Prix estimé : ${L.money(price)}</p><p class="muted">Prix calculé à partir des tarifs administrables. Le devis final tient compte du temps de travail et des frais techniques.</p>`;
+      const breakdown = Passport.estimate(P, pricing);
+      const price = breakdown.total;
+      return `<h2>Étape 11 — Récapitulatif</h2><ul class="mini-list"><li>Activité : ${L.esc(P.sector || '—')}</li><li>Objectif : ${L.esc(P.objective || '—')}</li><li>Type : ${L.esc(P.site_type || '—')}</li><li>Pages : ${pages.map(L.esc).join(', ') || '—'}</li><li>Modèle : ${L.esc(P.template || '—')}</li><li>Fonctionnalités : ${feats.map(L.esc).join(', ') || '—'}</li><li>Identité : ${L.esc(JSON.stringify(idn))}</li><li>Éléments disponibles : ${L.esc(Object.entries(cont).filter(([k,v]) => v).map(([k]) => k).join(', ') || '—')}</li><li>SEO : ${L.esc(JSON.stringify(seo))}</li><li>Domaine et hébergement : ${L.esc(dom.hosting || '—')}</li></ul><h3>Comment est calculée l’estimation</h3><ul class="mini-list">${breakdown.items.map(x => `<li>${L.esc(x.label)} · ${x.quantity} × ${L.money(x.unit)} = ${L.money(x.total)}</li>`).join('')}</ul><p class="price">Prix estimé : ${L.money(price)}</p><p class="muted">Estimation indicative, pas un devis final : TVA, domaine, hébergement, frais de tiers et périmètre à confirmer. Chaque option tarifée est ajoutée au prix de base ; vérifiez les inclusions avec le prestataire. Les options non tarifées automatiquement peuvent nécessiter un devis complémentaire.</p>${P.id ? `<a class="btn btn-ghost" href="/app/projets/${P.id}/passeport">Voir mon passeport de projet</a>` : ''}`;
     }
     case 12: return `<h2>Étape 12 — Demande de devis</h2><label>Nom du projet<input name="name" value="${L.esc(P.name || '')}" required></label><p class="muted">Votre demande est enregistrée dans votre espace et visible par l’administrateur. Aucun email ni paiement automatique.</p>`;
   }
@@ -291,7 +293,8 @@ app.post('/configurateur', requireAuth, (req, res) => {
   if (step === 12) {
     if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 200 || !fresh.sector || !fresh.objective || !fresh.site_type || !fresh.template) return res.status(400).send('Complétez les étapes essentielles avant de demander un devis.');
     // Une demande n'est ni une commande ni une facture. Geler son estimation et son contenu.
-    db.prepare("UPDATE projects SET name = ?, status = 'devis demandé', price = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND status = 'brouillon'").run(b.name.trim(), L.calcProjectPrice(fresh, getPricing()), proj.id, u.id);
+    const estimate = Passport.estimate(fresh, getPricing());
+    db.prepare("UPDATE projects SET name = ?, status = 'devis demandé', price = ?, price_snapshot = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND status = 'brouillon'").run(b.name.trim(), estimate.total, JSON.stringify(estimate), proj.id, u.id);
     audit(u.id, 'demande de site envoyée');
     return res.redirect('/app/projets?ok=1');
   }
@@ -317,7 +320,7 @@ app.get('/app/projets', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC').all(req.user.id);
   appPage(req, res, 'Mes projets', `<h1>Mes projets</h1>${req.query.ok ? msg('Demande de devis envoyée et projet enregistré.') : ''}
   <a class="btn btn-primary" href="/configurateur">+ Nouveau projet de site</a>
-  ${rows.map(p => `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.esc(p.sector)} · ${L.esc(p.site_type)} · Statut : ${L.esc(p.status)} · Estimation : ${L.money(p.price)}</p><div class="cta-row">${p.status !== 'brouillon' && Payments.isConfigured() ? `<a class="btn" href="/app/projets/${p.id}/offre-test">Offre de paiement test</a>` : ''}${p.status === 'brouillon' ? `<a class="btn btn-ghost" href="/configurateur?projet=${p.id}&etape=1">Reprendre</a>` : '<span class="muted">Demande transmise : contactez le support pour toute modification.</span>'}<a class="btn btn-ghost" href="/app/projets/${p.id}/editeur">Éditeur</a>${p.status === 'brouillon' ? `<form method="POST" action="/app/projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form>` : ''}</div></div>`).join('') || '<p>Aucun projet pour le moment.</p>'}`);
+  ${rows.map(p => `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.esc(p.sector)} · ${L.esc(p.site_type)} · Statut : ${L.esc(p.status)} · Estimation : ${L.money(Passport.estimateForProject(p, getPricing()).estimate.total)}</p><div class="cta-row">${p.status !== 'brouillon' && Payments.isConfigured() ? `<a class="btn" href="/app/projets/${p.id}/offre-test">Offre de paiement test</a>` : ''}${p.status === 'brouillon' ? `<a class="btn btn-ghost" href="/configurateur?projet=${p.id}&etape=1">Reprendre</a>` : '<span class="muted">Demande transmise : contactez le support pour toute modification.</span>'}<a class="btn btn-ghost" href="/app/projets/${p.id}/passeport">Passeport de projet</a><a class="btn btn-ghost" href="/app/projets/${p.id}/editeur">Éditeur</a>${p.status === 'brouillon' ? `<form method="POST" action="/app/projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form>` : ''}</div></div>`).join('') || '<p>Aucun projet pour le moment.</p>'}`);
 });
 app.post('/app/projets/:id/supprimer', requireAuth, (req, res) => {
   const owned = db.prepare('SELECT id, status FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
@@ -328,6 +331,27 @@ app.post('/app/projets/:id/supprimer', requireAuth, (req, res) => {
   db.prepare('DELETE FROM site_sections WHERE project_id = ?').run(owned.id);
   db.prepare('DELETE FROM projects WHERE id = ? AND user_id = ?').run(owned.id, req.user.id);
   res.redirect('/app/projets');
+});
+// Le passeport est privé, établi à partir des réponses du client, sans fournisseur externe.
+function ownedPassport(req, res, next) {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!project) return res.status(404).send('Projet introuvable.');
+  res.set('Cache-Control', 'no-store');
+  req.passportProject = project; next();
+}
+app.get('/app/projets/:id/passeport', requireAuth, ownedPassport, (req, res) => {
+  const p = req.passportProject, {estimate, source} = Passport.estimateForProject(p, getPricing()), plan = Passport.plan(p);
+  const done = plan.checklist.filter(x => x.done).length;
+  appPage(req, res, 'Passeport de projet', `<p><a href="/app/projets">← Mes projets</a></p><h1>Passeport de projet</h1><p class="lead">${L.esc(p.name)} · ${L.esc(p.sector || 'Activité à préciser')}</p><p>Un récapitulatif pratique fondé sur vos réponses, sans IA ni crédit consommé. Ce n’est ni un audit professionnel ni une garantie de résultat.</p>
+  <section class="card"><span class="badge">Préparation du projet</span><h2>${done} / ${plan.checklist.length} points renseignés</h2><p class="muted">Ce compteur indique uniquement les informations sélectionnées ; il ne mesure ni la qualité du site ni sa performance.</p><ul class="passport-list">${plan.checklist.map(x=>`<li><span aria-hidden="true">${x.done ? '✓' : '○'}</span> <strong>${L.esc(x.label)}</strong>${x.done ? '' : ` — ${L.esc(x.tip)}`}</li>`).join('')}</ul>${p.status === 'brouillon' ? `<a class="btn" href="/configurateur?projet=${p.id}&etape=1">Compléter mon projet</a>` : ''}</section>
+  <section class="card"><span class="badge">Transparence</span><h2>Estimation détaillée</h2><p>${L.esc(source)}</p>${estimate.items.length ? `<ul class="passport-list">${estimate.items.map(x=>`<li>${L.esc(x.label)} · ${x.quantity} × ${L.money(x.unit)} <strong>${L.money(x.total)}</strong></li>`).join('')}</ul>` : '<p>Le détail tarifaire n’a pas été conservé pour cette demande antérieure.</p>'}<p class="price">${L.money(estimate.total)}</p><p class="muted">Estimation indicative, pas un devis final. TVA, domaine, hébergement, frais de tiers, options non tarifées et périmètre à confirmer. Chaque option tarifée est ajoutée au prix de base : vérifiez les inclusions avec le prestataire. Les tarifs d’un brouillon peuvent évoluer avant l’envoi.</p></section>
+  <section class="card"><span class="badge">Prochaines étapes</span><h2>Votre plan d’action</h2>${plan.actions.map(x=>`<div class="passport-action"><h3>${L.esc(x.phase)}</h3><p>${L.esc(x.text)}</p></div>`).join('')}</section>
+  <div class="cta-row"><a class="btn btn-primary" href="/app/projets/${p.id}/passeport.txt">Télécharger mon passeport (texte)</a><a class="btn" href="/app/support">Poser une question</a></div>`);
+});
+app.get('/app/projets/:id/passeport.txt', requireAuth, ownedPassport, (req, res) => {
+  const p = req.passportProject, {estimate, source} = Passport.estimateForProject(p, getPricing()), plan = Passport.plan(p);
+  const content = [`PASSEPORT DE PROJET — ${p.name}`, `Activité : ${p.sector || 'à préciser'}`, `Objectif : ${p.objective || 'à préciser'}`, '', source, ...estimate.items.map(x=>`${x.label} : ${x.quantity} × ${L.money(x.unit)} = ${L.money(x.total)}`), `Total estimé : ${L.money(estimate.total)}`, '', 'Estimation indicative, pas un devis final. TVA, domaine, hébergement, frais de tiers, options non tarifées et périmètre à confirmer. Chaque option tarifée est ajoutée au prix de base ; vérifiez les inclusions.', '', 'POINTS RENSEIGNÉS (selon vos déclarations)', ...plan.checklist.map(x=>`${x.done ? '[x]' : '[ ]'} ${x.label}${x.done ? '' : ' — ' + x.tip}`), '', 'PLAN D’ACTION', ...plan.actions.map(x=>`${x.phase} : ${x.text}`), '', 'Ce document est généré selon vos réponses, sans IA. Il ne garantit ni résultats ni conformité.'].join('\n');
+  res.set('Cache-Control','no-store'); res.set('Content-Disposition','attachment; filename="passeport-projet.txt"'); res.type('text/plain').send(content);
 });
 app.get('/app/projets/:id/offre-test', requireAuth, (req,res) => {
   const project=db.prepare('SELECT * FROM projects WHERE id=? AND user_id=?').get(req.params.id,req.user.id);
