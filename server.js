@@ -81,14 +81,33 @@ const msg = (t, ok = true) => `<div class="${ok ? 'alert ok' : 'alert err'}">${L
 // ================= PAGES PUBLIQUES =================
 app.get('/', (req, res) => page(req, res, 'Accueil', V.homePage(getPricing()), { active: 'accueil' }));
 app.get('/fonctionnalites', (req, res) => page(req, res, 'Fonctionnalités', V.featuresPage()));
+app.get('/choisir', (req, res) => {
+  const raw = req.query.budget;
+  if (raw !== undefined && (typeof raw !== 'string' || !/^(?:0|[1-9]\d{0,6})(?:[.,]\d{1,2})?$/.test(raw))) return res.status(400).send('Budget invalide : saisissez un montant positif en euros.');
+  const budget = raw === undefined ? null : Number(raw.replace(',', '.'));
+  const pricing = getPricing();
+  const choices = [
+    {name:'Site vitrine ou landing page', type:'Site vitrine', detail:'Calcul de base sur une page'},
+    {name:'Site professionnel, portfolio ou réservation', type:'Site professionnel', detail:'Calcul de base sur cinq pages'},
+    {name:'Site sur mesure', type:'Site sur mesure', detail:'Calcul de base sur dix pages'},
+    {name:'Site e-commerce', type:'Site e-commerce', detail:'Calcul de base sur cinq pages'}
+  ].map(c => ({...c, price:Passport.estimate({site_type:c.type}, pricing).total})).sort((a,b)=>a.price-b.price);
+  const visible = budget === null ? choices : choices.filter(c=>c.price<=budget);
+  page(req, res, 'Choisir selon mon budget', `<section class="wrap narrow"><a href="/tarifs">← Tous les tarifs</a><h1>Choisir selon mon budget</h1><p class="lead">Comparez les estimations de base et commencez avec les outils gratuits.</p>
+  <form method="GET" action="/choisir" class="card"><label>Budget indicatif pour le site, en euros<input name="budget" type="number" min="0" max="9999999" step="0.01" value="${L.esc(raw || '')}" required></label><button class="btn btn-primary">Comparer les bases</button> <a class="btn" href="/choisir">Tout voir</a></form>
+  <p>Comparaison des <strong>prix de base uniquement</strong>. Les pages supplémentaires et les options tarifées s’ajoutent. TVA, rédaction, domaine, hébergement et frais de tiers sont à confirmer : le montant final peut dépasser votre budget. Ce n’est ni un devis ni une offre achetable.</p>
+  ${budget !== null ? `<p>Budget saisi : <strong>${L.money(budget)}</strong></p>` : ''}<div class="grid-2">${visible.map(c=>`<article class="card"><h2>${L.esc(c.name)}</h2><p>${L.esc(c.detail)}</p><p class="price">${L.money(c.price)}</p><p class="muted">Estimation de base, hors options et frais à confirmer.</p></article>`).join('') || '<p>Aucune base ne correspond à ce budget. Les outils gratuits ci-dessous restent accessibles ; vous pouvez aussi demander une étude de votre besoin.</p>'}</div>
+  <div class="cta-row"><a class="btn btn-primary" href="/configurateur">Configurer mon projet</a><a class="btn" href="/tarifs">Voir tous les tarifs indicatifs</a></div><h2>Débuter gratuitement</h2><p>Avec un compte gratuit : suivi de clients et projets, brouillons de devis, demandes de réservation, catalogue interne et configurateur. Les outils de texte comprennent 20 crédits initiaux. Fonctions et limites à vérifier sur les pages correspondantes ; aucun paiement ni publication de site n’est disponible.</p><a class="btn" href="/inscription">Créer un compte gratuit</a></section>`);
+});
 app.get('/tarifs', (req, res) => {
   const p = getPricing();
   const plans = [['Gratuit', '0 €', 'Découverte'], ['Starter', L.money(p.plan_starter) + '/mois', 'Indépendants'], ['Pro', L.money(p.plan_pro) + '/mois', 'Professionnels'], ['Business', L.money(p.plan_business) + '/mois', 'Petites entreprises'], ['Entreprise', 'Sur devis', 'Besoins spécifiques']];
   const sites = [['Site essentiel (1 page)', p.site_essentiel], ['Site professionnel (jusqu’à 5 pages)', p.site_pro], ['Site premium (jusqu’à 10 pages)', p.site_premium], ['Site e-commerce', p.site_ecommerce], ['Page supplémentaire', p.page_supplementaire], ['Rédaction d’une page', p.redaction_page], ['Refonte graphique', p.refonte]];
   const maint = [['Maintenance essentielle', p.maint_essentielle], ['Maintenance professionnelle', p.maint_pro], ['Maintenance premium', p.maint_premium]];
   const packs = [['100 crédits', p.credits_100], ['300 crédits', p.credits_300], ['1 000 crédits', p.credits_1000]];
-  const sec = (t, rows) => `<h2>${t}</h2><div class="grid-3">${rows.map(r => `<div class="card"><h3>${r[0]}</h3><div class="price">${r[1]}</div><a class="btn btn-primary" href="/inscription">Créer un compte</a></div>`).join('')}</div>`;
-  page(req, res, 'Tarifs', `<section class="wrap"><h1>Tarifs</h1><p class="lead">Tarifs de lancement, affichés avant tout achat. Modifiables par l’administrateur.</p>${sec('Abonnements', plans)}${sec('Création de site', sites.map(([n,v]) => [n,L.money(v)]))}${sec('Maintenance mensuelle', maint.map(([n,v]) => [n,L.money(v) + '/mois']))}${sec('Crédits pour modèles de texte', packs.map(([n,v]) => [n,L.money(v)]))}<p class="note">Paiement en ligne : non intégré. Les offres payantes sont des hypothèses, souscription indisponible.</p></section>`);
+  const options = [['Boutique',p.option_boutique],['Paiement en ligne',p.option_paiement],['Réservation',p.option_reservation],['Espace client',p.option_espace_client],['Multilingue',p.option_multilingue],['Chat',p.option_chat]];
+  const sec = (t, rows) => `<h2>${t}</h2><div class="grid-3">${rows.map(r => `<div class="card"><h3>${L.esc(r[0])}</h3><div class="price">${L.esc(r[1])}</div></div>`).join('')}</div>`;
+  page(req, res, 'Tarifs', `<section class="wrap"><h1>Tarifs et disponibilité</h1><p class="lead">Commencez gratuitement, puis comparez les estimations de base selon votre budget.</p><p>Les montants ci-dessous sont des hypothèses administrables, pas des offres achetables. Les abonnements, la maintenance et les packs de crédits sont indisponibles. Une demande de site n’engage aucun paiement.</p><a class="btn btn-primary" href="/choisir">Comparer selon mon budget</a><h2>Ce que vous pouvez utiliser aujourd’hui</h2><div class="grid-3"><div class="card"><h3>Compte gratuit · 0 €</h3><p>Contacts et suivis manuels, projets, brouillons de documents, réservations et catalogue interne. Les outils de texte incluent 20 crédits initiaux.</p><a class="btn btn-primary" href="/inscription">Créer un compte gratuit</a></div><div class="card"><h3>Projet de site · demande gratuite</h3><p>Configurateur et passeport avec estimation. Réalisation, périmètre et prix à discuter ; pas de publication automatique.</p><a class="btn" href="/configurateur">Préparer mon projet</a></div><div class="card"><h3>Autres services</h3><p>Pas de paiement réel, abonnement payant, achat de crédits ou maintenance disponible. Les prix ci-dessous servent uniquement d’hypothèses.</p></div></div>${sec('Abonnements envisagés — non souscriptibles', plans)}${sec('Création de site — estimations indicatives', sites.map(([n,v]) => [n,L.money(v)]))}<p>Pages et options tarifées s’ajoutent à la base. TVA, domaine, hébergement et frais tiers à confirmer ; aucun devis final n’est établi automatiquement.</p>${sec('Options de site — estimations supplémentaires', options.map(([n,v]) => [n,L.money(v)]))}${sec('Maintenance mensuelle — indisponible', maint.map(([n,v]) => [n,L.money(v) + '/mois']))}${sec('Crédits pour modèles de texte — achat indisponible', packs.map(([n,v]) => [n,L.money(v)]))}<p class="note">Paiement en ligne : non intégré. Les offres payantes sont des hypothèses, souscription indisponible.</p></section>`);
 });
 app.get('/solutions', (req, res) => page(req, res, 'Solutions', `<section class="wrap"><h1>Solutions par secteur</h1><div class="grid-3">${L.SECTORS.map(s => `<div class="card"><h3>${s}</h3><p>Création de site internet pour ${s.toLowerCase()} : pages essentielles, formulaire de contact et structure SEO.</p><a class="btn btn-ghost" href="/solutions/${encodeURIComponent(s)}">Découvrir</a></div>`).join('')}</div></section>`));
 app.get('/solutions/:secteur', (req, res) => {
@@ -123,7 +142,7 @@ app.get('/mentions-legales', (req, res) => page(req, res, 'Mentions légales', V
 app.get('/cookies', (req, res) => page(req, res, 'Cookies', V.legalPage('Gestion des cookies', '<p>Ce site utilise un cookie de session strictement nécessaire à la connexion. Aucun cookie publicitaire n’est déposé sans votre consentement.</p>')));
 app.get('/sitemap.xml', (req, res) => {
   const base = process.env.BASE_URL || ('http://localhost:' + PORT);
-  const urls = ['/', '/fonctionnalites', '/tarifs', '/solutions', '/configurateur', '/outils', '/partenaires', '/faq', '/contact', ...L.SECTORS.map(s => '/solutions/' + encodeURIComponent(s))];
+  const urls = ['/', '/fonctionnalites', '/tarifs', '/choisir', '/solutions', '/configurateur', '/outils', '/partenaires', '/faq', '/contact', ...L.SECTORS.map(s => '/solutions/' + encodeURIComponent(s))];
   res.set('Content-Type', 'application/xml');
   res.send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(u => `<url><loc>${base}${u}</loc></url>`).join('')}</urlset>`);
 });
@@ -312,8 +331,11 @@ app.get('/app', requireAuth, (req, res) => {
     resa: db.prepare('SELECT COUNT(*) c FROM reservations WHERE user_id = ?').get(u.id).c,
     produits: db.prepare('SELECT COUNT(*) c FROM products WHERE user_id = ?').get(u.id).c
   };
+  const followups = db.prepare("SELECT id,name,next_action,followup_date FROM clients WHERE user_id = ? AND followup_date != '' ORDER BY followup_date, id LIMIT 5").all(u.id);
+  const today = new Date().toISOString().slice(0,10);
   appPage(req, res, 'Tableau de bord', `<h1>Vue d’ensemble</h1><p class="muted">Bonjour ${L.esc(u.name || u.email)} — offre ${L.esc(u.plan)} · ${u.credits} crédits de texte</p>
   <div class="grid-4">${Object.entries(stats).map(([k, v]) => `<div class="card"><div class="price">${v}</div><p>${k}</p></div>`).join('')}</div>
+  <section class="card"><h2>Prochains suivis clients</h2><p class="muted">Dates en UTC. Rappels visibles ici uniquement : aucun message automatique.</p>${followups.map(c=>`<p><strong>${L.esc(c.name)}</strong> · ${L.esc(c.next_action)} · ${L.esc(c.followup_date)}${c.followup_date < today ? ' — en retard' : c.followup_date === today ? ' — aujourd’hui' : ''}</p>`).join('') || '<p>Aucun suivi planifié.</p>'}<a class="btn" href="/app/clients">Organiser mes clients</a></section>
   <h2>Actions rapides</h2><div class="cta-row"><a class="btn btn-primary" href="/configurateur">Nouveau site</a><a class="btn btn-ghost" href="/app/gestion-projets">Projets et tâches</a><a class="btn btn-ghost" href="/app/clients">Ajouter un client</a><a class="btn btn-ghost" href="/app/devis">Créer un devis</a><a class="btn btn-ghost" href="/app/outils">Outils de texte</a></div>`);
 });
 app.get('/app/projets', requireAuth, (req, res) => {
@@ -482,9 +504,27 @@ app.post('/app/gestion-projets/:id/supprimer', requireAuth, ownedMgmt, (req, res
 });
 // CRM
 app.get('/app/clients', requireAuth, (req, res) => {
-  const rows = db.prepare('SELECT * FROM clients WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  appPage(req, res, 'Clients', `<h1>CRM — Clients</h1><form method="POST" action="/app/clients/ajouter" class="card"><h3>Ajouter un client</h3><label>Nom<input name="name" required></label><label>Email<input name="email" type="email"></label><label>Téléphone<input name="phone"></label><label>Entreprise<input name="company"></label><label>Notes<textarea name="notes"></textarea></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
-  ${rows.map(c => `<div class="card"><h3>${L.esc(c.name)}</h3><p>${L.esc(c.email)} · ${L.esc(c.phone)} · ${L.esc(c.company)} · Statut : ${L.esc(c.status)}</p><p>${L.esc(c.notes)}</p><details><summary>Modifier le contact</summary><form method="POST" action="/app/clients/${c.id}/modifier"><label>Nom<input name="name" required maxlength="160" value="${L.esc(c.name)}"></label><label>Email<input name="email" type="email" value="${L.esc(c.email)}"></label><label>Téléphone<input name="phone" value="${L.esc(c.phone)}"></label><label>Entreprise<input name="company" value="${L.esc(c.company)}"></label><label>Notes<textarea name="notes">${L.esc(c.notes)}</textarea></label><label>Statut<select name="status">${['prospect','client','inactif'].map(x=>`<option ${c.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn btn-primary">Enregistrer</button></form></details><form method="POST" action="/app/clients/${c.id}/supprimer" onsubmit="return confirm('Supprimer ce client ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div>`).join('') || '<p>Aucun client.</p>'}`);
+  if ((req.query.q !== undefined && (typeof req.query.q !== 'string' || req.query.q.length > 160)) || (req.query.status !== undefined && (typeof req.query.status !== 'string' || !['','prospect','client','inactif'].includes(req.query.status)))) return res.status(400).send('Filtre invalide.');
+  const q = (req.query.q || '').trim(), status = req.query.status || '';
+  const all = db.prepare("SELECT * FROM clients WHERE user_id = ? ORDER BY CASE WHEN followup_date = '' THEN 1 ELSE 0 END, followup_date, id DESC").all(req.user.id);
+  const rows = all.filter(c=>(!status || c.status === status) && (!q || [c.name,c.company,c.email,c.phone].some(value=>(value || '').toLocaleLowerCase('fr').includes(q.toLocaleLowerCase('fr')))));
+  const today = new Date().toISOString().slice(0,10);
+  appPage(req, res, 'Clients', `<h1>Clients et prospects</h1><p class="lead">Retrouvez vos contacts et gardez une prochaine action en vue.</p><p class="muted">Suivi manuel, dates en UTC : aucun email ni rappel automatique n’est envoyé.</p>
+  <form method="GET" action="/app/clients" class="card"><h2>Rechercher</h2><label>Nom, entreprise, email ou téléphone<input name="q" maxlength="160" value="${L.esc(q)}"></label><label>Statut<select name="status"><option value="">Tous</option>${['prospect','client','inactif'].map(x=>`<option value="${x}" ${status===x?'selected':''}>${x}</option>`).join('')}</select></label><div class="cta-row"><button class="btn btn-primary">Filtrer</button><a class="btn" href="/app/clients">Effacer les filtres</a></div><p>${rows.length} résultat(s) sur ${all.length} contact(s)</p></form>
+  <details class="card"><summary>Ajouter un client ou prospect</summary><form method="POST" action="/app/clients/ajouter"><label>Nom<input name="name" maxlength="160" required></label><label>Email<input name="email" type="email"></label><label>Téléphone<input name="phone"></label><label>Entreprise<input name="company"></label><label>Notes<textarea name="notes"></textarea></label><button class="btn btn-primary" type="submit">Ajouter</button></form></details>
+  ${rows.map(c => `<div class="card"><h3>${L.esc(c.name)}</h3><p>${L.esc(c.email)} · ${L.esc(c.phone)} · ${L.esc(c.company)} · Statut : ${L.esc(c.status)}</p><p>${L.esc(c.notes)}</p><div class="client-followup"><strong>Prochaine action :</strong> ${c.next_action ? `${L.esc(c.next_action)} · ${L.esc(c.followup_date)}${c.followup_date < today ? ' — en retard' : c.followup_date === today ? ' — aujourd’hui' : ''}` : 'aucune'}<form method="POST" action="/app/clients/${c.id}/suivi"><label>Action à réaliser<input name="next_action" maxlength="200" value="${L.esc(c.next_action)}" placeholder="Ex. : rappeler pour le devis"></label><label>Date de suivi (UTC)<input type="date" name="followup_date" value="${L.esc(c.followup_date)}"></label><button class="btn">Enregistrer le suivi</button><p class="muted">Effacez les deux champs pour retirer le suivi.</p></form></div><details><summary>Modifier le contact</summary><form method="POST" action="/app/clients/${c.id}/modifier"><label>Nom<input name="name" required maxlength="160" value="${L.esc(c.name)}"></label><label>Email<input name="email" type="email" value="${L.esc(c.email)}"></label><label>Téléphone<input name="phone" value="${L.esc(c.phone)}"></label><label>Entreprise<input name="company" value="${L.esc(c.company)}"></label><label>Notes<textarea name="notes">${L.esc(c.notes)}</textarea></label><label>Statut<select name="status">${['prospect','client','inactif'].map(x=>`<option ${c.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn btn-primary">Enregistrer</button></form></details><form method="POST" action="/app/clients/${c.id}/supprimer" onsubmit="return confirm('Supprimer ce client ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div>`).join('') || '<p>Aucun contact ne correspond à cette recherche.</p>'}`);
+});
+function validFollowupDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + 'T00:00:00.000Z');
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0,10) === value;
+}
+app.post('/app/clients/:id/suivi', requireAuth, (req, res) => {
+  const action = req.body.next_action, date = req.body.followup_date;
+  if (typeof action !== 'string' || action.length > 200 || typeof date !== 'string' || (!!action.trim() !== !!date) || (date && !validFollowupDate(date))) return res.status(400).send('Indiquez une action et une date valide, ou effacez les deux champs.');
+  const result = db.prepare('UPDATE clients SET next_action = ?, followup_date = ? WHERE id = ? AND user_id = ?').run(action.trim(),date,req.params.id,req.user.id);
+  if (!result.changes) return res.status(404).send('Contact introuvable.');
+  res.redirect('/app/clients');
 });
 app.post('/app/clients/ajouter', requireAuth, (req, res) => {
   const { name = '', email = '', phone = '', company = '', notes = '' } = req.body;
@@ -674,32 +714,34 @@ app.post('/app/boutique/produits/:id/supprimer', requireAuth, (req, res) => {
   db.prepare('DELETE FROM products WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
   res.redirect('/app/boutique');
 });
-// Outils IA (génération locale, 1 crédit par génération)
+// Outils de texte déterministes locaux (1 crédit par génération)
 app.get('/app/outils', requireAuth, (req, res) => {
   appPage(req, res, 'Outils de texte', `<h1>Outils de texte</h1><p class="muted">Mode local (sans fournisseur externe). Solde : <strong>${req.user.credits} crédits</strong> · 1 crédit par génération. Achat de crédits indisponible.</p>
-  ${req.query.result ? `<div class="card"><h3>Résultat</h3><pre>${L.esc(req.query.result)}</pre><button class="btn btn-ghost" onclick="navigator.clipboard.writeText(document.querySelector('pre').innerText)">Copier</button></div>` : ''}
+  ${req.query.err === 'credits' ? msg('Crédits insuffisants : aucun achat de crédits n’est disponible.', false) : ''}${req.query.result ? `<div class="card"><h3>Résultat</h3><pre>${L.esc(req.query.result)}</pre><button class="btn btn-ghost" onclick="navigator.clipboard.writeText(document.querySelector('pre').innerText)">Copier</button></div>` : ''}
   <div class="grid-2">
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Description commerciale</h3><label>Produit / service<input name="sujet" required></label><label>Bénéfice principal<input name="benefice"></label><button class="btn btn-primary" type="submit">Générer</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Idées de contenu</h3><label>Thème<input name="sujet" required></label><label>Nombre d’idées<input name="nombre" type="number" value="5" min="1" max="10"></label><button class="btn btn-primary" type="submit">Générer</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Assistant SEO</h3><label>Titre à vérifier<input name="sujet" required></label><label>Description à vérifier<textarea name="benefice"></textarea></label><button class="btn btn-primary" type="submit">Analyser</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Réponse à un client</h3><label>Sujet du message<input name="sujet" required></label><label>Ton<select name="benefice"><option>professionnel</option><option>chaleureux</option><option>concis</option></select></label><button class="btn btn-primary" type="submit">Générer</button></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Description commerciale</h3><input type="hidden" name="type" value="description"><label>Produit / service<input name="sujet" required></label><label>Bénéfice principal<input name="benefice"></label><button class="btn btn-primary" type="submit">Générer</button></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Idées de contenu</h3><input type="hidden" name="type" value="idees"><label>Thème<input name="sujet" required></label><label>Nombre d’idées<input name="nombre" type="number" value="5" min="1" max="10"></label><button class="btn btn-primary" type="submit">Générer</button></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Assistant SEO</h3><input type="hidden" name="type" value="seo"><label>Titre à vérifier<input name="sujet" required></label><label>Description à vérifier<textarea name="benefice"></textarea></label><button class="btn btn-primary" type="submit">Analyser</button></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Réponse à un client</h3><input type="hidden" name="type" value="reponse"><label>Sujet du message<input name="sujet" required></label><label>Ton<select name="benefice"><option>professionnel</option><option>chaleureux</option><option>concis</option></select></label><button class="btn btn-primary" type="submit">Générer</button></form>
   </div>`);
 });
 app.post('/app/outils/generer', requireAuth, (req, res) => {
-  if (!L.spendCredits(req.user.id, 1, 'Génération de texte')) return res.redirect('/app/outils?err=credits');
-  const s = (req.body.sujet || '').trim(), b = (req.body.benefice || '').trim();
+  const {sujet, benefice = '', nombre, type = 'description'} = req.body;
+  if (typeof sujet !== 'string' || !sujet.trim() || sujet.length > 500 || typeof benefice !== 'string' || benefice.length > 1000 || !['description','idees','seo','reponse'].includes(type) || (type === 'idees' && (typeof nombre !== 'string' || !/^(?:[1-9]|10)$/.test(nombre))) || (type === 'reponse' && !['professionnel','chaleureux','concis'].includes(benefice))) return res.status(400).send('Informations invalides : aucun crédit n’a été utilisé.');
+  const s = sujet.trim(), b = benefice.trim();
   let out = '';
-  if (req.body.nombre) {
-    const n = Math.min(10, Number(req.body.nombre) || 5);
-    const angles = ['les coulisses', 'les erreurs à éviter', 'le avant/après', 'la question fréquente', 'le témoignage client', 'le conseil d’expert', 'le produit en situation réelle', 'la comparaison', 'le chiffre clé', 'l’appel à l’action'];
-    out = Array.from({ length: n }, (_, i) => `${i + 1}. ${s} : ${angles[i % angles.length]}`).join('\n');
-  } else if (b && b.length > 20 && s.length < 80) {
-    out = `Analyse SEO de « ${s} » :\n- Longueur du titre : ${s.length} caractères (${s.length >= 30 && s.length <= 60 ? 'OK' : 'idéal : 30–60 caractères'})\n- Longueur de la description : ${b.length} caractères (${b.length >= 120 && b.length <= 160 ? 'OK' : 'idéal : 120–160 caractères'})\n- Conseil : incluez votre localisation et un appel à l’action.`;
-  } else if (b === 'professionnel' || b === 'chaleureux' || b === 'concis') {
-    out = `Bonjour,\nMerci pour votre message concernant « ${s} ». Nous revenons vers vous très rapidement. N’hésitez pas à nous préciser vos besoins afin que nous puissions vous répondre au mieux.\nCordialement, l’équipe ${req.user.company || 'votre entreprise'}.`;
+  if (type === 'idees') {
+    const angles = ['les coulisses', 'les erreurs à éviter', 'le avant/après', 'la question fréquente', 'un retour client autorisé', 'le conseil d’expert', 'le produit en situation réelle', 'la comparaison', 'un chiffre vérifié', 'l’appel à l’action'];
+    out = Array.from({ length: Number(nombre) }, (_, i) => `${i + 1}. ${s} : ${angles[i]}`).join('\n');
+  } else if (type === 'seo') {
+    out = `Analyse indicative de « ${s} » :\n- Longueur du titre : ${s.length} caractères (${s.length >= 30 && s.length <= 60 ? 'OK' : 'repère : 30–60 caractères'})\n- Longueur de la description : ${b.length} caractères (${b.length >= 120 && b.length <= 160 ? 'OK' : 'repère : 120–160 caractères'})\n- Conseil : si pertinent, incluez votre localisation et un appel à l’action. Aucun classement n’est garanti.`;
+  } else if (type === 'reponse') {
+    const opening = b === 'chaleureux' ? 'Bonjour et merci beaucoup pour votre message' : b === 'concis' ? 'Bonjour, merci pour votre message' : 'Bonjour, nous vous remercions pour votre message';
+    out = `${opening} concernant « ${s} ».\nPouvez-vous nous préciser vos besoins afin de préparer notre réponse ?\nCordialement, ${req.user.company || 'votre entreprise'}.`;
   } else {
-    out = `${s} — ${b || 'la solution adaptée à vos besoins'}.\n\nDécouvrez une approche simple et efficace, pensée pour vous faire gagner du temps et obtenir un résultat concret. Contactez-nous pour en savoir plus et recevoir un devis personnalisé.`;
+    out = `${s} — ${b || 'à présenter selon vos besoins'}.\n\nPrésentez ici votre service et les bénéfices que vous pouvez justifier. Contactez-nous pour en savoir plus et recevoir un devis personnalisé.`;
   }
+  if (!L.spendCredits(req.user.id, 1, 'Génération de texte')) return res.redirect('/app/outils?err=credits');
   res.redirect('/app/outils?result=' + encodeURIComponent(out));
 });
 // Studio graphique (canvas, export PNG réel)
@@ -923,9 +965,24 @@ app.post('/admin/commandes/:id/confirmer', requireAdmin, (req, res) => {
   }
   res.redirect('/admin/commandes');
 });
+app.get('/admin/prix-juste', requireAdmin, (req, res) => {
+  const fields = [['hours','Temps de travail (heures)'],['hourly','Coût horaire souhaité (€)'],['fixed','Autres coûts directs (€)'],['margin','Marge brute souhaitée sur le prix (%)']];
+  const requested = Object.keys(req.query).length > 0;
+  let result = '';
+  if (requested) {
+    const vals = fields.map(([key]) => req.query[key]);
+    if (vals.some(v=>typeof v !== 'string' || !/^(?:0|[1-9]\d{0,5})(?:[.,]\d{1,2})?$/.test(v))) return res.status(400).send('Saisissez des montants positifs valides (deux décimales au maximum).');
+    const [hours, hourly, fixed, margin] = vals.map(v=>Number(v.replace(',','.')));
+    if (margin >= 100 || hours * hourly + fixed > 100000000) return res.status(400).send('Marge inférieure à 100 % et coûts raisonnables requis.');
+    const cost = hours*hourly+fixed;
+    const target = Math.ceil((cost / (1-margin/100))*100 - 1e-8)/100;
+    result = `<section class="card"><h2>Repère calculé</h2><p>Coût direct saisi : <strong>${L.money(cost)}</strong></p><p>Prix indicatif pour cette marge : <strong>${L.money(target)}</strong></p><p>Calcul : (temps × coût horaire + autres coûts directs) ÷ (1 − marge / 100), arrondi au centime supérieur.</p><p>Ce repère ne garantit ni vente ni bénéfice net : estimez séparément TVA, impôts, frais fixes, frais de paiement, temps non facturé et aléas. Ne modifie aucun tarif.</p></section>`;
+  }
+  appPage(req, res, 'Calculer un prix', `<h1>Construire un prix accessible et viable</h1><p class="lead">Saisissez vos propres coûts pour éclairer le choix d’un tarif. Aucune donnée de marché ni garantie de rentabilité n’est supposée.</p><form class="card" method="GET" action="/admin/prix-juste">${fields.map(([key,label])=>`<label>${L.esc(label)}<input name="${key}" type="number" min="0" ${key==='margin'?'max="99.99"':'max="999999.99"'} step="0.01" value="${L.esc(typeof req.query[key] === 'string' ? req.query[key] : '')}" required></label>`).join('')}<button class="btn btn-primary">Calculer mon repère</button></form>${result}<a class="btn" href="/admin/tarifs">Revenir aux tarifs administrables</a>`);
+});
 app.get('/admin/tarifs', requireAdmin, (req, res) => {
   const p = getPricing();
-  appPage(req, res, 'Admin — Tarifs', `<h1>Tarifs administrables</h1><form method="POST" action="/admin/tarifs" class="card">${Object.entries(p).map(([k, v]) => `<label>${L.esc(k)}<input name="${L.esc(k)}" value="${L.esc(v)}"></label>`).join('')}<button class="btn btn-primary" type="submit">Enregistrer les tarifs</button></form>`);
+  appPage(req, res, 'Admin — Tarifs', `<h1>Tarifs administrables</h1><p>Ces montants sont indicatifs et modifient les nouvelles estimations, pas les demandes déjà envoyées. Vérifiez vos coûts avant de choisir un prix.</p><a class="btn" href="/admin/prix-juste">Calculer un repère de prix</a><form method="POST" action="/admin/tarifs" class="card">${Object.entries(p).map(([k, v]) => `<label>${L.esc(k)}<input name="${L.esc(k)}" value="${L.esc(v)}"></label>`).join('')}<button class="btn btn-primary" type="submit">Enregistrer les tarifs</button></form>`);
 });
 app.post('/admin/tarifs', requireAdmin, (req, res) => {
   const keys = Object.keys(getPricing());

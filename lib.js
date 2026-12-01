@@ -60,10 +60,14 @@ function addCredits(userId, amount, reason) {
   db.prepare('INSERT INTO credit_tx (user_id, amount, reason) VALUES (?, ?, ?)').run(userId, amount, reason);
 }
 function spendCredits(userId, amount, reason) {
-  const u = db.prepare('SELECT credits FROM users WHERE id = ?').get(userId);
-  if (!u || u.credits < amount) return false;
-  addCredits(userId, -amount, reason);
-  return true;
+  if (!Number.isSafeInteger(amount) || amount <= 0) return false;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = db.prepare('UPDATE users SET credits = credits - ? WHERE id = ? AND credits >= ?').run(amount, userId, amount);
+    if (!result.changes) { db.exec('ROLLBACK'); return false; }
+    db.prepare('INSERT INTO credit_tx (user_id, amount, reason) VALUES (?, ?, ?)').run(userId, -amount, reason);
+    db.exec('COMMIT'); return true;
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
 }
 // Le détail et le total utilisent une seule source de calcul.
 function calcProjectPrice(cfg, pricing) {

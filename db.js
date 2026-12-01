@@ -216,6 +216,12 @@ for (const table of ['quotes', 'invoices']) {
   if (!columns.some(c => c.name === 'client_name')) db.exec(`ALTER TABLE ${table} ADD COLUMN client_name TEXT NOT NULL DEFAULT ''`);
 }
 
+// Suivi commercial sans toucher aux fiches existantes ni envoyer de relance automatique.
+const clientColumns = new Set(db.prepare('PRAGMA table_info(clients)').all().map(c => c.name));
+for (const column of ['next_action', 'followup_date']) {
+  if (!clientColumns.has(column)) db.exec(`ALTER TABLE clients ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+}
+
 // Instantané des tarifs : ne pas modifier l'estimation d'une demande déjà transmise.
 const projectColumns = new Set(db.prepare('PRAGMA table_info(projects)').all().map(c => c.name));
 if (!projectColumns.has('price_snapshot')) db.exec("ALTER TABLE projects ADD COLUMN price_snapshot TEXT NOT NULL DEFAULT ''");
