@@ -1,6 +1,62 @@
 // Vues publiques et gabarit général
 const { esc, money, SECTORS, TEMPLATES } = require('./lib');
 
+// Dessins vectoriels décoratifs : aucun objet n'est un contrôle ou une donnée réelle.
+const MOTION_ICONS = {
+  building:'<path d="M13 51h38M18 51V18l14-7 14 7v33M25 25h3m8 0h3M25 33h3m8 0h3M29 51V40h6v11"/>',
+  target:'<circle cx="32" cy="32" r="22"/><circle cx="32" cy="32" r="13"/><circle cx="32" cy="32" r="4"/><path d="M33 31l15-15m-1-6v7h7"/>',
+  browser:'<rect x="9" y="13" width="46" height="38" rx="3"/><path d="M9 23h46M15 18h2m5 0h2m5 0h2M16 31h14v13H16zM36 32h12m-12 6h12m-12 6h8"/>',
+  pages:'<path d="M19 15h28v35H19zM14 20h-4v35h28v-5M25 24h16M25 30h16M25 36h11"/>',
+  palette:'<path d="M32 10c-13 0-22 9-22 21s9 22 22 22h4c5 0 7-4 5-7-2-3-1-5 3-5h3c6 0 8-4 8-9 0-13-10-22-23-22z"/><circle cx="22" cy="29" r="2"/><circle cx="29" cy="20" r="2"/><circle cx="40" cy="21" r="2"/><circle cx="46" cy="30" r="2"/>',
+  layers:'<path d="M32 10L8 23l24 13 24-13L32 10zM10 32l22 12 22-12M10 41l22 12 22-12"/>',
+  nodes:'<circle cx="14" cy="32" r="5"/><circle cx="48" cy="17" r="5"/><circle cx="48" cy="47" r="5"/><circle cx="33" cy="32" r="5"/><path d="M19 32h9m9-3l7-9m-7 15l7 9"/>',
+  document:'<path d="M17 10h22l9 9v35H17zM39 10v10h9M23 28h19M23 35h19M23 42h13"/>',
+  search:'<circle cx="28" cy="28" r="15"/><path d="M39 39l14 14M22 28h12m-6-6v12"/>',
+  globe:'<circle cx="32" cy="32" r="23"/><path d="M9 32h46M32 9c-7 7-10 15-10 23s3 16 10 23M32 9c7 7 10 15 10 23s-3 16-10 23M14 20h36M14 44h36"/>',
+  checklist:'<path d="M17 10h30v44H17zM23 23l2 2 4-5m4 3h8M23 33l2 2 4-5m4 3h8M23 43l2 2 4-5m4 3h8"/>',
+  send:'<path d="M8 15l48 17-48 17 7-17-7-17zM15 32h26"/>',
+  calendar:'<rect x="11" y="15" width="42" height="39" rx="4"/><path d="M11 25h42M21 10v10m22-10v10M20 33h5m7 0h5m7 0h2M20 41h5m7 0h5"/>',
+  users:'<circle cx="25" cy="24" r="8"/><path d="M9 52c0-9 7-15 16-15s16 6 16 15M43 19a7 7 0 010 14m2 5c6 2 10 7 10 14"/>',
+  credit:'<rect x="9" y="17" width="46" height="33" rx="5"/><path d="M9 27h46M17 41h12"/>',
+  message:'<path d="M10 13h44v32H27L16 53v-8h-6zM19 24h26M19 32h19"/>',
+  food:'<path d="M16 10v17c0 5 3 8 7 8s7-3 7-8V10M23 10v44M45 10c-5 5-7 13-7 21h7v23M45 10v21"/>',
+  tool:'<path d="M38 12a12 12 0 00-13 16L11 42a7 7 0 0010 10l14-14a12 12 0 0016-13l-8 8-8-2-2-8z"/>',
+  scissors:'<circle cx="18" cy="44" r="7"/><circle cx="18" cy="20" r="7"/><path d="M24 24l29 25M24 40l29-25"/>',
+  camera:'<path d="M10 21h10l5-7h14l5 7h10v30H10z"/><circle cx="32" cy="35" r="9"/><circle cx="48" cy="27" r="1"/>',
+  bag:'<path d="M14 22h36l-3 32H17zM23 24v-6a9 9 0 0118 0v6"/>',
+  home:'<path d="M9 30L32 11l23 19M15 27v26h34V27M27 53V39h10v14"/>',
+  heart:'<path d="M32 52S10 39 10 24c0-12 15-16 22-5 7-11 22-7 22 5 0 15-22 28-22 28z"/>',
+  briefcase:'<rect x="9" y="20" width="46" height="33" rx="3"/><path d="M23 20v-5c0-2 2-4 4-4h10c2 0 4 2 4 4v5M9 31h46M28 31v5h8v-5"/>'
+};
+function motionIcon(name) {
+  return `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MOTION_ICONS[name] || MOTION_ICONS.layers}</svg>`;
+}
+const WIZARD_MOTION = [
+  ['building','target','document'],['target','nodes','search'],['browser','pages','layers'],['pages','browser','document'],
+  ['palette','layers','browser'],['layers','palette','browser'],['nodes','browser','calendar'],['document','pages','palette'],
+  ['search','globe','document'],['globe','browser','search'],['checklist','pages','credit'],['send','document','checklist']
+];
+function motionScene(icons, extraClass = '') {
+  const [center, left, right] = icons;
+  return `<div class="motion-scene ${extraClass}" data-motion-scene aria-hidden="true"><span class="motion-orbit motion-orbit-one"></span><span class="motion-orbit motion-orbit-two"></span><span class="motion-halo"></span><span class="motion-object motion-object-main">${motionIcon(center)}</span><span class="motion-object motion-object-left">${motionIcon(left)}</span><span class="motion-object motion-object-right">${motionIcon(right)}</span><span class="motion-particle motion-particle-one"></span><span class="motion-particle motion-particle-two"></span><span class="motion-particle motion-particle-three"></span></div>`;
+}
+function wizardMotion(step) {
+  // Les gabarits proviennent uniquement des pictogrammes locaux ci-dessus.
+  const templates = Object.keys(MOTION_ICONS).map(name => `<template data-motion-icon="${name}">${motionIcon(name)}</template>`).join('');
+  return motionScene(WIZARD_MOTION[step - 1] || WIZARD_MOTION[0], 'wizard-motion').replace('</div>', templates + '</div>');
+}
+function appMotion(path) {
+  const icons = {
+    '/app':['layers','browser','nodes'], '/app/projets':['browser','pages','layers'], '/app/gestion-projets':['checklist','calendar','pages'],
+    '/app/clients':['users','message','calendar'], '/app/devis':['document','credit','send'], '/app/factures':['document','credit','checklist'],
+    '/app/reservations':['calendar','users','checklist'], '/app/boutique':['browser','credit','pages'], '/app/outils':['document','search','pages'],
+    '/app/studio':['palette','layers','browser'], '/app/documents':['pages','document','checklist'], '/app/abonnement':['credit','calendar','checklist'],
+    '/app/commandes':['checklist','credit','pages'], '/app/support':['message','users','send'], '/app/parametres':['nodes','users','checklist']
+  };
+  const section = Object.keys(icons).filter(key => key !== '/app' && path.startsWith(key + '/')).sort((a,b) => b.length-a.length)[0];
+  return motionScene(icons[path] || icons[section] || ['layers','pages','nodes'], 'app-motion');
+}
+
 function layout({ title, desc, body, user, pricing, active = '' }) {
   const demo = process.env.DEMO_EPHEMERAL === 'true';
   const nav = demo && user?.is_guest
@@ -14,7 +70,7 @@ function layout({ title, desc, body, user, pricing, active = '' }) {
 <title>${esc(title)} — Plateforme Pro</title>
 <meta name="description" content="${esc(desc || 'Tous les outils essentiels pour créer, développer et gérer votre activité au même endroit.')}">
 <link rel="stylesheet" href="/style.css">
-<script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+<script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark');if(localStorage.getItem('motion')==='off')document.documentElement.dataset.motion='off'}catch(e){}</script>
 </head><body>
 ${process.env.DEMO_EPHEMERAL === 'true' ? '<div class="demo-warning" role="status">Démo temporaire sans connexion : session invitée, données non récupérables et susceptibles d’être effacées. Ne saisissez aucune donnée réelle de client.</div>' : ''}
 <header class="site-header"><div class="wrap header-in">
@@ -30,6 +86,7 @@ ${process.env.DEMO_EPHEMERAL === 'true' ? '<div class="demo-warning" role="statu
 ${nav}
 </nav>
 <div class="header-actions">
+<button class="icon-btn motion-toggle" id="motionBtn" aria-label="Mettre les animations en pause" aria-pressed="false" title="Mettre les animations en pause">Ⅱ</button>
 <button class="icon-btn" id="themeBtn" aria-label="Changer le contraste">◐</button>
 <button class="icon-btn burger" id="burger" aria-label="Ouvrir le menu" aria-controls="mainNav" aria-expanded="false">☰</button>
 </div></div></header>
@@ -53,15 +110,15 @@ function homePage(pricing) {
     <div class="cta-row"><a class="btn btn-primary btn-lg" href="/app">Découvrir la plateforme <span aria-hidden="true">↗</span></a><a class="btn btn-outline btn-lg" href="/configurateur">Créer mon projet <span aria-hidden="true">→</span></a></div>
     <div class="hero-footnote"><span class="tiny-orbit">✳</span><span>UN POINT DE DÉPART, DES POSSIBILITÉS À EXPLORER</span></div>
   </div>
-  <div class="hero-visual" aria-label="Illustration de l’espace de travail"><div class="visual-glow"></div><div class="visual-topline"><span>VOTRE ESPACE DE TRAVAIL</span><span>01 / 04</span></div>
+  <div class="hero-visual" data-motion-scene aria-label="Illustration de l’espace de travail"><div class="visual-glow"></div><div class="hero-motion-orbit" aria-hidden="true"></div><span class="hero-object hero-object-site" aria-hidden="true">${motionIcon('browser')}<small>SITE</small></span><span class="hero-object hero-object-client" aria-hidden="true">${motionIcon('users')}<small>CLIENTS</small></span><span class="hero-object hero-object-task" aria-hidden="true">${motionIcon('checklist')}<small>PROJETS</small></span><div class="visual-topline"><span>VOTRE ESPACE DE TRAVAIL</span><span>01 / 04</span></div>
     <div class="workspace-illustration"><div class="workspace-top"><span class="workspace-mark">✳</span><span>VOTRE ESPACE</span><span class="workspace-dots">•••</span></div><div class="workspace-inner"><div class="workspace-side"><i></i><i></i><i></i><i></i></div><div class="workspace-main"><small>VUE D’ENSEMBLE</small><strong>Bonjour, créateur.</strong><p>Votre activité prend forme.</p><div class="workspace-stats"><span><small>PROJETS DE SITE</small><b>01</b></span><span><small>CLIENTS</small><b>03</b></span></div><div class="workspace-project"><span class="project-icon">◈</span><span><b>Mon projet de site</b><small>En préparation</small></span><span>↗</span></div></div></div></div>
     <div class="visual-caption"><span>UN SEUL ESPACE.<br>TOUTE VOTRE VISION.</span><span>APERÇU ILLUSTRATIF ↗</span></div>
   </div>
 </div><div class="wrap hero-bottom"><span>CONÇU POUR LES IDÉES QUI AVANCENT</span><a href="#decouvrir">FAIRE DÉFILER <span aria-hidden="true">↓</span></a></div></section>
 <section class="home-intro wrap" id="decouvrir"><div class="section-index">01 / L’ESSENTIEL</div><div><h2>Moins de dispersion.<br><em>Plus de possibilités.</em></h2><p>Un espace pour donner forme à vos idées et garder l’essentiel à portée de main.</p></div><span class="intro-symbol" aria-hidden="true">✳</span></section>
-<section class="feature-editorial wrap"><div class="feature-copy"><span class="section-index">02 / CRÉATION DE SITE</span><h2>Votre vision.<br><em>Votre point de départ.</em></h2><p>Du premier choix à la demande de devis, construisez votre projet à votre rythme.</p><a class="text-link" href="/configurateur">Explorer le configurateur <span>↗</span></a><div class="feature-meta"><span>12 ÉTAPES GUIDÉES</span><span>ESTIMATION DÉTAILLÉE</span></div></div><div class="site-composition"><div class="site-browser"><div class="browser-bar"><span>● ● ●</span><span>VOTRE PROJET / CONFIGURATEUR</span><span>↗</span></div><img class="site-browser-image" src="/apercu-configurateur.png" alt="Aperçu du configurateur : choix de l’objectif du site" loading="lazy"><small class="capture-caption">CAPTURE DU CONFIGURATEUR · EXEMPLE DE PROJET</small></div><div class="floating-note"><span>VOTRE PASSEPORT</span><strong>Une idée plus claire<br>de votre projet.</strong><span>01 — 03 &nbsp; ↗</span></div></div></section>
-<section class="tools-strip"><div class="wrap tools-grid"><div><span class="section-index">03 / OUTILS DE TEXTE</span><h2>Des mots pour<br><em>aller plus loin.</em></h2><p>Descriptions, idées et réponses : des modèles de texte locaux pour vous aider à démarrer.</p><a class="text-link" href="/outils">Découvrir les outils <span>↗</span></a><p class="fine-print">Sans IA externe : les textes sont générés à partir de modèles.</p></div><div class="text-composition"><span class="text-spark">✳</span><div class="text-card"><div class="browser-bar"><span>OUTILS DE TEXTE</span><span>✦</span></div><small>UN PREMIER BROUILLON</small><p>« Présentez votre activité avec des mots qui vous ressemblent. »</p><div class="text-lines"><i></i><i></i><i></i></div><span class="text-tag">MODÈLES LOCAUX &nbsp; ↗</span></div></div></div></section>
-<section class="management wrap"><div class="management-heading"><span class="section-index">04 / AU QUOTIDIEN</span><h2>Tout ce qui compte,<br><em>au même endroit.</em></h2><p>Clients, projets, documents : retrouvez les outils essentiels dans votre espace.</p><a class="text-link" href="/app">Visiter mon espace <span>↗</span></a></div><div class="management-visual"><div class="management-title"><span>VOTRE ACTIVITÉ</span><span>VUE D’ENSEMBLE ↗</span></div><div class="management-row"><span class="management-number">01</span><strong>Projets & tâches</strong><span>↗</span></div><div class="management-row"><span class="management-number">02</span><strong>Clients & suivi</strong><span>↗</span></div><div class="management-row"><span class="management-number">03</span><strong>Documents & devis</strong><span>↗</span></div><small>APERÇU ILLUSTRATIF · FONCTIONS EN COURS DE DÉVELOPPEMENT</small></div></section>
+<section class="feature-editorial wrap"><div class="feature-copy"><span class="section-index">02 / CRÉATION DE SITE</span><h2>Votre vision.<br><em>Votre point de départ.</em></h2><p>Du premier choix à la demande de devis, construisez votre projet à votre rythme.</p><a class="text-link" href="/configurateur">Explorer le configurateur <span>↗</span></a><div class="feature-meta"><span>12 ÉTAPES GUIDÉES</span><span>ESTIMATION DÉTAILLÉE</span></div></div><div class="site-composition" data-motion-scene><div class="build-object build-object-pages" aria-hidden="true">${motionIcon('pages')}</div><div class="build-object build-object-palette" aria-hidden="true">${motionIcon('palette')}</div><div class="site-browser"><div class="browser-bar"><span>● ● ●</span><span>VOTRE PROJET / CONFIGURATEUR</span><span>↗</span></div><img class="site-browser-image" src="/apercu-configurateur.png" alt="Aperçu du configurateur : choix de l’objectif du site" loading="lazy"><small class="capture-caption">CAPTURE DU CONFIGURATEUR · EXEMPLE DE PROJET</small></div><div class="floating-note"><span>VOTRE PASSEPORT</span><strong>Une idée plus claire<br>de votre projet.</strong><span>01 — 03 &nbsp; ↗</span></div></div></section>
+<section class="tools-strip"><div class="wrap tools-grid"><div><span class="section-index">03 / OUTILS DE TEXTE</span><h2>Des mots pour<br><em>aller plus loin.</em></h2><p>Descriptions, idées et réponses : des modèles de texte locaux pour vous aider à démarrer.</p><a class="text-link" href="/outils">Découvrir les outils <span>↗</span></a><p class="fine-print">Sans IA externe : les textes sont générés à partir de modèles.</p></div><div class="text-composition" data-motion-scene><span class="text-spark" aria-hidden="true">✳</span><span class="text-object" aria-hidden="true">${motionIcon('document')}</span><div class="text-card"><div class="browser-bar"><span>OUTILS DE TEXTE</span><span>✦</span></div><small>UN PREMIER BROUILLON</small><p>« Présentez votre activité avec des mots qui vous ressemblent. »</p><div class="text-lines"><i></i><i></i><i></i></div><span class="text-tag">MODÈLES LOCAUX &nbsp; ↗</span></div></div></div></section>
+<section class="management wrap"><div class="management-heading"><span class="section-index">04 / AU QUOTIDIEN</span><h2>Tout ce qui compte,<br><em>au même endroit.</em></h2><p>Clients, projets, documents : retrouvez les outils essentiels dans votre espace.</p><a class="text-link" href="/app">Visiter mon espace <span>↗</span></a></div><div class="management-visual" data-motion-scene><div class="management-object" aria-hidden="true">${motionIcon('calendar')}</div><div class="management-title"><span>VOTRE ACTIVITÉ</span><span>VUE D’ENSEMBLE ↗</span></div><div class="management-row"><span class="management-number">01</span><strong>Projets & tâches</strong><span>↗</span></div><div class="management-row"><span class="management-number">02</span><strong>Clients & suivi</strong><span>↗</span></div><div class="management-row"><span class="management-number">03</span><strong>Documents & devis</strong><span>↗</span></div><small>APERÇU ILLUSTRATIF · FONCTIONS EN COURS DE DÉVELOPPEMENT</small></div></section>
 <section class="home-final wrap"><div class="final-content"><span class="section-index">VOTRE PROCHAINE ÉTAPE</span><h2>À vous de<br><em>créer la suite.</em></h2><p>Une idée suffit pour commencer.</p><div class="cta-row"><a class="btn btn-primary btn-lg" href="/app">Découvrir la plateforme <span>↗</span></a><a class="btn btn-outline btn-lg" href="/configurateur">Créer mon projet <span>→</span></a></div></div><span class="final-orbit" aria-hidden="true">✳</span></section>
 <section class="wrap home-disclaimer"><p>Votre passeport de projet rassemble vos réponses et une estimation indicative. Paiements réels, publication de sites et abonnements payants ne sont pas disponibles.</p><a href="/tarifs">Voir les tarifs et disponibilités ↗</a></section>`;
 }
@@ -93,4 +150,4 @@ function legalPage(title, body) {
   return `<section class="wrap narrow"><h1>${esc(title)}</h1>${body}</section>`;
 }
 
-module.exports = { layout, homePage, featuresPage, sectorPage, legalPage };
+module.exports = { layout, homePage, featuresPage, sectorPage, legalPage, wizardMotion, appMotion };

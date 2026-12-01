@@ -26,6 +26,12 @@ Express, SQLite, Nodemailer et le SDK Stripe sont les dépendances principales d
 - Projets internes et tâches, recherche de contacts, suivi manuel des actions et dates dans le CRM et le tableau de bord, modification de produits, échange de messages de support dans l’espace client, export JSON des données et suppression du compte avec confirmation par mot de passe.
 - Interface responsive avec thème clair/sombre, menu mobile et CSS local.
 
+### Animations contextuelles
+
+L’accueil anime des objets liés aux sites, clients, projets et outils. Les 12 étapes du configurateur possèdent chacune une scène vectorielle ; certains choix changent l’objet présenté et la couleur principale se reflète dans la scène. Les rubriques de l’espace disposent elles aussi de pictogrammes animés adaptés. Ces éléments sont purement décoratifs : ils ne montrent pas des données ou des actions réelles.
+
+Le bouton de pause dans l’en-tête arrête les mouvements et mémorise le choix dans le navigateur. Le réglage système « mouvement réduit » les désactive également. Les scènes hors écran sont mises en pause lorsque le navigateur prend en charge IntersectionObserver ; le contenu reste visible sans JavaScript. Les tarifs et les sauvegardes ne sont pas modifiés par ces animations.
+
 ### Refonte visuelle et estimation progressive
 
 L’accueil, les catégories de tarifs, les composants partagés et l’espace utilisateur utilisent une identité sombre. L’illustration atmosphérique est générée ; l’extrait du configurateur est une capture d’une interface réelle avec un choix fictif. Le dossier `comparaison-visuelle/` contient les captures avant/après, ordinateur et mobile.

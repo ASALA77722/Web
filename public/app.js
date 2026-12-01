@@ -58,7 +58,11 @@ if (estimatePanel && wizardForm) {
       if (!response.ok) throw new Error('Estimation indisponible');
       const result = await response.json();
       if (requestId !== sequence) return;
-      total.textContent = result.ready ? result.total : 'Choisissez un type de site';
+      const nextTotal = result.ready ? result.total : 'Choisissez un type de site';
+      if (total.textContent !== nextTotal && document.documentElement.dataset.motion !== 'off' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        total.classList.remove('estimate-updated'); void total.offsetWidth; total.classList.add('estimate-updated');
+      }
+      total.textContent = nextTotal;
       count.textContent = result.ready ? `${result.count} fonctionnalité(s) sélectionnée(s)` : 'Aucune estimation pour le moment';
       items.replaceChildren(...(result.ready ? result.items : ['Sélectionnez un type de site.']).map(text => { const li=document.createElement('li'); li.textContent=text; return li; }));
       let pricesChanged = false;
@@ -76,4 +80,69 @@ if (estimatePanel && wizardForm) {
     wizardForm.addEventListener('input', () => { ++sequence; clearTimeout(timer); timer=setTimeout(updateEstimate, 180); });
     wizardForm.addEventListener('change', () => { ++sequence; clearTimeout(timer); timer=setTimeout(updateEstimate, 80); });
   }
+}
+
+// Le mouvement continu peut être arrêté sur toutes les pages ; la préférence système prime.
+const motionButton = document.getElementById('motionBtn');
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+function syncMotionButton() {
+  if (!motionButton) return;
+  const systemReduced = !!reducedMotion?.matches;
+  const paused = systemReduced || document.documentElement.dataset.motion === 'off';
+  const label = systemReduced ? 'Animations réduites par les préférences de votre appareil' : paused ? 'Activer les animations' : 'Mettre les animations en pause';
+  motionButton.disabled = systemReduced;
+  motionButton.textContent = paused ? '▶' : 'Ⅱ';
+  motionButton.setAttribute('aria-pressed', String(paused));
+  motionButton.setAttribute('aria-label', label);
+  motionButton.title = label;
+}
+syncMotionButton();
+motionButton?.addEventListener('click', () => {
+  const off = document.documentElement.dataset.motion !== 'off';
+  document.documentElement.dataset.motion = off ? 'off' : 'on';
+  try { localStorage.setItem('motion', off ? 'off' : 'on'); } catch (e) {}
+  syncMotionButton();
+});
+reducedMotion?.addEventListener?.('change', syncMotionButton);
+
+// Les scènes hors écran sont mises en pause, sans masquer leur contenu si JS est absent.
+if ('IntersectionObserver' in window) {
+  const scenes = document.querySelectorAll('[data-motion-scene]');
+  const observer = new IntersectionObserver(entries => entries.forEach(entry => entry.target.classList.toggle('is-visible', entry.isIntersecting)), {rootMargin:'100px'});
+  scenes.forEach(scene => { scene.classList.add('motion-observed'); observer.observe(scene); });
+}
+// Les objets suivent les choix du formulaire, sans modifier ni enregistrer ses réponses.
+const wizardMotion = document.querySelector('.wizard-motion');
+const sceneMaps = {
+  sector: {'Restaurant':'food','Artisan':'tool','Coiffeur':'scissors','Garage':'tool','Entreprise de services':'briefcase','Boutique':'bag','Immobilier':'home','Santé et bien-être':'heart','Association':'users','Consultant':'briefcase','Photographe':'camera','Autre':'building'},
+  objective: {'Présenter mon entreprise':'building','Obtenir des demandes de devis':'document','Vendre des produits':'bag','Prendre des réservations':'calendar','Présenter mes réalisations':'camera','Développer ma visibilité':'search','Créer une plateforme particulière':'nodes'},
+  site_type: {'Site vitrine':'browser','Site professionnel':'briefcase','Site e-commerce':'bag','Portfolio':'camera','Site de réservation':'calendar','Landing page':'browser','Site sur mesure':'layers'},
+  pages: {'Galerie':'camera','Réservation':'calendar','Produits':'bag','Blog':'document','Contact':'users'},
+  features: {'Réservation':'calendar','Boutique':'bag','Galerie':'camera','Blog':'document','Paiement en ligne':'credit','Espace client':'users','Carte géographique':'globe','Chat':'message','Multilingue':'globe','Newsletter':'send'},
+  template: {'moderne':'browser','classique':'pages','minimal':'layers','commercial':'bag','elegant':'palette','pratique':'checklist'}
+};
+function updateWizardObject(input) {
+  if (!wizardMotion || !input) return;
+  const mapped = sceneMaps[input.name];
+  if (mapped) {
+    const value = input.type === 'checkbox' && !input.checked ? wizardForm.querySelector(`input[name="${input.name}"]:checked`)?.value : input.value;
+    const icon = mapped[value] || (input.name === 'pages' ? 'pages' : input.name === 'features' ? 'nodes' : null);
+    const template = icon && wizardMotion.querySelector(`template[data-motion-icon="${icon}"]`);
+    if (template) wizardMotion.querySelector('.motion-object-main').replaceChildren(template.content.cloneNode(true));
+  }
+  if (input.name === 'color_main' && /^#[0-9a-f]{6}$/i.test(input.value)) wizardMotion.style.setProperty('--scene-color',input.value);
+}
+if (wizardForm && wizardMotion) {
+  const existing = wizardForm.querySelector('input[name="sector"]:checked, input[name="objective"]:checked, input[name="site_type"]:checked, input[name="pages"]:checked, input[name="features"]:checked, input[name="template"]:checked');
+  updateWizardObject(existing || wizardForm.querySelector('input[name="color_main"]'));
+  wizardForm.addEventListener('input', event => { if(event.target.name === 'color_main') updateWizardObject(event.target); });
+  wizardForm.addEventListener('change', event => {
+    updateWizardObject(event.target);
+    if (document.documentElement.dataset.motion === 'off' || reducedMotion?.matches) return;
+    wizardMotion.classList.remove('motion-react'); void wizardMotion.offsetWidth;
+    wizardMotion.classList.add('motion-react');
+  });
+  wizardMotion.addEventListener('animationend', event => {
+    if (event.animationName === 'scene-react' && event.target.classList.contains('motion-object-main')) wizardMotion.classList.remove('motion-react');
+  });
 }
