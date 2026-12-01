@@ -173,6 +173,14 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   reply TEXT DEFAULT '',
   created_at TEXT DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS ticket_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ticket_id INTEGER NOT NULL,
+  sender TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ticket_messages_ticket ON ticket_messages(ticket_id, id);
 CREATE TABLE IF NOT EXISTS documents (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
@@ -201,6 +209,12 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT DEFAULT ''
 );
 `);
+
+// Migration additive : conserver les documents existants lors de la mise à jour.
+for (const table of ['quotes', 'invoices']) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some(c => c.name === 'client_name')) db.exec(`ALTER TABLE ${table} ADD COLUMN client_name TEXT NOT NULL DEFAULT ''`);
+}
 
 // Tarifs par défaut (administrables depuis /admin/tarifs)
 const DEFAULT_PRICING = {

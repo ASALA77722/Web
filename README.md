@@ -4,7 +4,7 @@
 
 ## A. Audit initial
 
-Le dépôt initial, à la révision `37fb50e`, ne contenait qu'un README et aucun code applicatif, base de données, route ou intégration. Il n'y avait donc pas de fonctionnalité ou de donnée existante à conserver. La nouvelle application utilise Node.js 22, Express 5 et SQLite via `node:sqlite` (API encore expérimentale dans Node 22), sans service payant.
+Le dépôt initial, à la révision `37fb50e`, ne contenait qu'un README et aucun code applicatif, base de données, route ou intégration. Il n'y avait donc pas de fonctionnalité ou de donnée existante à conserver. La nouvelle application utilise Node.js 22, Express 5 et SQLite via `node:sqlite` (API encore expérimentale dans Node 22), sans service payant. Avant une mise à jour, sauvegarder la base ; des migrations additives créent les tables et colonnes manquantes au démarrage.
 
 ## B. Modifications réalisées
 
@@ -12,12 +12,13 @@ Le dépôt initial, à la révision `37fb50e`, ne contenait qu'un README et aucu
 - Inscription, connexion, sessions, séparation des rôles, espace utilisateur et administration.
 - Configurateur de projet en 12 étapes, stockage SQLite, reprise et demande de devis ; estimation basée sur des tarifs administrables.
 - Éditeur de sections élémentaire et aperçus, CRM simple, documents texte, devis/factures rudimentaires, saisie de rendez-vous et catalogue, support, modèles de texte locaux et crédit de bienvenue.
-- Vue d'administration des utilisateurs, demandes, tarifs, dépenses, partenaires et support ; simulateur indicatif.
+- Vue d'administration des utilisateurs, demandes de sites détaillées et leur statut, tarifs, dépenses, partenaires et support ; simulateur indicatif.
+- Projets internes et tâches, modification de contacts et de produits, échange de messages de support dans l’espace client, export JSON des données et suppression du compte avec confirmation par mot de passe.
 - Interface responsive avec thème clair/sombre, menu mobile et CSS local.
 
 ## C. Fonctions effectivement vérifiées
 
-Les tests automatisés exercent les routes publiques et privées principales, inscription et connexion de deux comptes, refus de l'administration à un utilisateur ordinaire, refus d'une origine tierce, les 12 étapes du configurateur, reprise et enregistrement, création d'une section et isolation entre utilisateurs, création d'un client et d'un produit, création et téléchargement d'un devis et protection du téléchargement, saisie d'une réservation, génération d'un modèle de texte, création d'une demande de support, et refus des achats et de la réinitialisation non configurés. Les résultats ne constituent pas une validation exhaustive de chaque bouton ni une garantie de sécurité ou de conformité.
+Les tests automatisés exercent les routes publiques et privées principales, inscription et connexion de deux comptes, refus de l'administration à un utilisateur ordinaire, refus d'une origine tierce, les 12 étapes du configurateur, reprise et enregistrement, création d'une section et isolation entre utilisateurs, création d'un client et d'un produit, création et téléchargement d'un devis et protection du téléchargement, saisie d'une réservation, génération d'un modèle de texte, création d'une demande et échanges de support, projets et tâches avec isolation entre comptes, administration et gel des demandes de sites, modification de contacts et produits, export et suppression de compte, validation des tarifs et des données, et refus des achats et de la réinitialisation non configurés. Les résultats ne constituent pas une validation exhaustive de chaque bouton ni une garantie de sécurité ou de conformité.
 
 ## D. Fonctions incomplètes et limites
 
@@ -27,8 +28,8 @@ Les tests automatisés exercent les routes publiques et privées principales, in
 - **Outils de texte** : modèles déterministes locaux, **pas une intelligence artificielle** ; un crédit par génération, sans API externe. Les achats de crédits sont désactivés.
 - **Studio** : éditeur Canvas et export PNG implémentés mais pas validés dans un navigateur lors de cette intervention ; il ne s'agit pas d'un studio graphique complet.
 - **Partenaires** : catalogue administrable uniquement ; pas de contrats, suivi de transactions, commissions acquises, règlement, litiges ou programme de parrainage fonctionnel.
-- **Finances** : saisie de dépenses et confirmations manuelles ; les demandes en attente ne sont pas du chiffre d'affaires facturé. Le solde indicatif n'est pas un bénéfice net. Pas de rapprochement bancaire, facturation, taxes, MRR/ARR, suivi des commissions ou calcul de marge fiable. Ne pas utiliser ces écrans comme comptabilité.
-- **Support et RGPD** : pas d'email, de pièce jointe ni de conversation complète ; pas d'export de données. La suppression du compte est disponible mais les obligations de conservation et l'effacement complet doivent être audités. Les mentions légales et conditions sont des ébauches à compléter et faire valider.
+- **Finances** : saisie de dépenses et confirmations manuelles ; les nouvelles demandes de sites ne créent plus d’achat. Les anciennes entrées ne sont pas modifiées automatiquement : vérifier les données historiques avant usage. Les demandes en attente ne sont pas du chiffre d'affaires facturé. Le solde indicatif n'est pas un bénéfice net. Pas de rapprochement bancaire, facturation, taxes, MRR/ARR, suivi des commissions ou calcul de marge fiable. Ne pas utiliser ces écrans comme comptabilité.
+- **Support et RGPD** : échanges textuels dans l'application uniquement, sans email ni pièce jointe. L'export JSON couvre les données rattachées au compte, sans garantir la portabilité de toutes les données hors compte. La suppression du compte est disponible mais les obligations de conservation et l'effacement complet doivent être audités. Les mentions légales et conditions sont des ébauches à compléter et faire valider.
 - **Croissance** : pas de suivi d'acquisition, d'automatisation, de recommandations opérationnelles ni de comparaison de prix concurrentielle vérifiée ; aucune donnée de marché externe n'a été validée ici. Une comparaison devra relever source, date, devise, périodicité, limites et frais pour des offres réellement comparables.
 
 ## E. Intégrations externes manquantes
@@ -49,6 +50,7 @@ Ces protections sont une base seulement : audit de sécurité indépendant, test
 
 - `npm test` : tests d'intégration HTTP automatisés réussis sur une base temporaire isolée.
 - `node --check` : fichiers serveur, base, utilitaires, vues et script client sans erreur de syntaxe.
+- Migration additive : essai sur une base SQLite temporaire avec ancien schéma, conservation d’un devis existant vérifiée.
 - `npm audit --omit=dev` : aucune vulnérabilité signalée à l'exécution de la commande.
 - Non effectués : revue exhaustive des boutons et routes, tests réels sur iPhone/Android ou navigateur desktop, console, accessibilité, charge, paiement test, export PNG et intégrations externes. Le responsive est défini en CSS mais n'est pas certifié sur appareils réels.
 
