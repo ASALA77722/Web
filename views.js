@@ -2,9 +2,13 @@
 const { esc, money, SECTORS, TEMPLATES } = require('./lib');
 
 function layout({ title, desc, body, user, pricing, active = '' }) {
-  const nav = user
-    ? `<a href="/app">Mon espace</a><a href="/app/abonnement">Abonnement</a><form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>`
-    : `<a href="/connexion">Connexion</a><a class="btn btn-primary" href="/inscription">Commencer gratuitement</a>`;
+  const demo = process.env.DEMO_EPHEMERAL === 'true';
+  const nav = demo && user?.is_guest
+    ? `<a class="btn btn-primary" href="/app">Mon espace invité</a>`
+    : user
+      ? `<a href="/app">Mon espace</a><a href="/app/abonnement">Abonnement</a><form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>`
+      : demo ? `<a class="btn btn-primary" href="/app">Accéder à la démo</a>` : `<a href="/connexion">Connexion</a><a class="btn btn-primary" href="/inscription">Commencer gratuitement</a>`;
+  if (demo) body = body.replaceAll('href="/inscription"', 'href="/app"').replaceAll('Créer un compte gratuitement', 'Accéder à la démo').replaceAll('Créer un compte gratuit', 'Accéder à la démo').replaceAll('Créer un compte', 'Accéder à la démo').replaceAll('Créer mon compte gratuitement', 'Accéder à la démo').replaceAll('Commencer gratuitement', 'Accéder à la démo').replace('Compte gratuit nécessaire :', 'Accès invité automatique :').replace('Créez votre compte</li>', 'Ouvrez la démo</li>');
   return `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} — Plateforme Pro</title>
@@ -12,7 +16,7 @@ function layout({ title, desc, body, user, pricing, active = '' }) {
 <link rel="stylesheet" href="/style.css">
 <script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
 </head><body>
-${process.env.DEMO_EPHEMERAL === 'true' ? '<div class="demo-warning" role="status">Démo temporaire : les données peuvent être effacées. Ne saisissez aucune donnée réelle de client.</div>' : ''}
+${process.env.DEMO_EPHEMERAL === 'true' ? '<div class="demo-warning" role="status">Démo temporaire sans connexion : session invitée, données non récupérables et susceptibles d’être effacées. Ne saisissez aucune donnée réelle de client.</div>' : ''}
 <header class="site-header"><div class="wrap header-in">
 <a class="logo" href="/">◆ Plateforme<span>Pro</span></a>
 <nav class="main-nav" id="mainNav">

@@ -210,6 +210,10 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `);
 
+// Les comptes invités existent uniquement pour la démo éphémère, jamais administrateurs.
+const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
+if (!userColumns.has('is_guest')) db.exec('ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0');
+
 // Migration additive : conserver les documents existants lors de la mise à jour.
 for (const table of ['quotes', 'invoices']) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all();

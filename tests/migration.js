@@ -8,6 +8,8 @@ try {
   process.env.DB_PATH = join(dir,'old.db');
   const old = new DatabaseSync(process.env.DB_PATH);
   old.exec(`CREATE TABLE quotes (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT);
+  CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT);
+  INSERT INTO users VALUES (42, 'ancien@example.test', 'ancien-hash');
   CREATE TABLE clients (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT);
   INSERT INTO clients VALUES (7, 42, 'Contact historique');
   CREATE TABLE projects (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, status TEXT, price REAL);
@@ -20,6 +22,7 @@ try {
   const { db } = require('../db');
   assert.equal(db.prepare('SELECT title FROM quotes WHERE id = 1').get().title, 'Ancien devis');
   assert.ok(db.prepare('PRAGMA table_info(quotes)').all().some(c=>c.name==='client_name'));
+  assert.equal(db.prepare('SELECT is_guest FROM users WHERE id = 42').get().is_guest,0);
   const oldClient=db.prepare('SELECT * FROM clients WHERE id = 7').get();
   assert.equal(oldClient.name,'Contact historique');assert.equal(oldClient.next_action,'');assert.equal(oldClient.followup_date,'');
   const oldProject=db.prepare('SELECT * FROM projects WHERE id = 17').get();

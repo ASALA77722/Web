@@ -55,7 +55,40 @@ function rateLimit(req, res, next) {
   if (arr.length > 30) return res.status(429).send('Trop de requêtes, réessayez dans une minute.');
   arr.push(now); hits.set(ip, arr); next();
 }
-function currentUser(req) { return L.getUserFromCookie(L.parseCookies(req).sid); }
+function currentUser(req) {
+  const user = req.demoGuest || L.getUserFromCookie(L.parseCookies(req).sid);
+  // Une session invitée ne doit jamais fonctionner hors de la démo.
+  return user?.is_guest && process.env.DEMO_EPHEMERAL !== 'true' ? null : user;
+}
+// La connexion invitée automatique est strictement limitée au mode démo éphémère.
+app.use((req, res, next) => {
+  const isDemo = process.env.DEMO_EPHEMERAL === 'true';
+  const eligible = req.method === 'GET' && (req.path === '/' || req.path === '/configurateur' || req.path === '/connexion' || req.path === '/inscription' || req.path === '/app' || req.path.startsWith('/app/'));
+  if (!isDemo || !eligible) return next();
+  const existing = currentUser(req);
+  if (existing) {
+    if (req.path === '/connexion' || req.path === '/inscription') return res.redirect('/app');
+    return next();
+  }
+  return rateLimit(req, res, () => {
+    const email = `invite-${crypto.randomBytes(16).toString('hex')}@example.invalid`;
+    // Secret inconnu, haché : un invité ne peut pas se reconnecter avec un mot de passe inventé.
+    const hash = L.hashPassword(crypto.randomBytes(32).toString('hex'));
+    let cookie, user;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const info = db.prepare("INSERT INTO users (email,password_hash,name,role,plan,is_guest) VALUES (?,?, 'Invité de démonstration','user','gratuit',1)").run(email,hash);
+      db.prepare("INSERT INTO credit_tx (user_id,amount,reason) VALUES (?,20,'Crédits de bienvenue')").run(info.lastInsertRowid);
+      cookie = L.createSession(info.lastInsertRowid);
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+      db.exec('COMMIT');
+    } catch (err) { db.exec('ROLLBACK'); throw err; }
+    req.demoGuest = user;
+    res.setHeader('Set-Cookie', `sid=${encodeURIComponent(cookie)}; HttpOnly; Path=/; SameSite=Lax; ${process.env.BASE_URL?.startsWith('https://') ? 'Secure; ' : ''}`);
+    if (req.path === '/connexion' || req.path === '/inscription') return res.redirect('/app');
+    next();
+  });
+});
 function requireAuth(req, res, next) {
   const u = currentUser(req);
   if (!u) return res.redirect('/connexion?next=' + encodeURIComponent(req.originalUrl));
@@ -74,7 +107,7 @@ function appPage(req, res, title, body, opts = {}) {
   const u = req.user;
   const links = [['/app', 'Vue d’ensemble'], ['/app/projets', 'Mes projets de site'], ['/app/gestion-projets', 'Projets & tâches'], ['/app/clients', 'Clients'], ['/app/devis', 'Devis'], ['/app/factures', 'Factures'], ['/app/reservations', 'Réservations'], ['/app/boutique', 'Boutique'], ['/app/outils', 'Outils de texte'], ['/app/studio', 'Studio graphique'], ['/app/documents', 'Documents'], ['/app/abonnement', 'Abonnement'], ['/app/commandes', 'Commandes'], ['/app/support', 'Assistance'], ['/app/parametres', 'Paramètres']];
   const adminLink = u.role === 'admin' ? '<a href="/admin">⚙ Administration</a>' : '';
-  const body2 = `<div class="app-shell"><aside class="app-side"><strong>Mon espace</strong><p class="muted">${L.esc(u.name || u.email)} · ${L.esc(u.plan)}</p><p class="muted">Crédits de texte : <strong>${u.credits}</strong></p>${links.map(l => `<a href="${l[0]}">${l[1]}</a>`).join('')}${adminLink}<form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form></aside><div class="app-main">${body}</div></div>`;
+  const body2 = `<div class="app-shell"><aside class="app-side"><strong>Mon espace</strong><p class="muted">${L.esc(u.name || u.email)} · ${L.esc(u.plan)}</p><p class="muted">Crédits de texte : <strong>${u.credits}</strong></p>${links.map(l => `<a href="${l[0]}">${l[1]}</a>`).join('')}${adminLink}${u.is_guest ? '<p class="muted">Espace invité temporaire</p>' : '<form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>'}</aside><div class="app-main">${body}</div></div>`;
   page(req, res, title, body2, opts);
 }
 function audit(userId, action) { db.prepare('INSERT INTO audit_events (user_id,action) VALUES (?,?)').run(userId,action); }
@@ -272,7 +305,7 @@ app.get('/configurateur', (req, res) => {
   ${req.query.ok ? msg('Étape enregistrée.') : ''}${req.query.err ? msg('Veuillez remplir cette étape.', false) : ''}
   <form method="POST" action="/configurateur?etape=${step}${proj ? '&projet=' + proj.id : ''}">${cfgForm(step, proj || (L.SECTORS.includes(req.query.secteur) ? {sector:req.query.secteur} : null), pricing)}
   <div class="cta-row">${step > 1 ? `<a class="btn btn-ghost" href="/configurateur?etape=${step - 1}${proj ? '&projet=' + proj.id : ''}">← Retour</a>` : ''}<button class="btn btn-primary" type="submit">${step === 12 ? 'Envoyer ma demande' : 'Continuer →'}</button></div></form>
-  <p class="muted">Connectez-vous avant de commencer : vos réponses sont enregistrées à chaque étape.</p></section>`;
+  <p class="muted">${u.is_guest ? 'Mode invité : réponses temporaires, elles peuvent être effacées après une mise en veille.' : 'Vos réponses sont enregistrées à chaque étape.'}</p></section>`;
   page(req, res, 'Configurateur de site', body);
 });
 app.post('/configurateur', requireAuth, (req, res) => {
@@ -832,6 +865,7 @@ app.post('/app/support/:id/repondre', requireAuth, (req, res) => {
 // Paramètres
 app.get('/app/parametres', requireAuth, (req, res) => {
   const events = db.prepare('SELECT action, created_at FROM audit_events WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(req.user.id);
+  if (req.user.is_guest) return appPage(req, res, 'Paramètres', `<h1>Paramètres</h1><p>Vous utilisez un espace invité temporaire sans mot de passe. Les données peuvent disparaître et ne peuvent pas être récupérées.</p><a class="btn" href="/app/parametres/export">Télécharger mes données (JSON)</a>`);
   appPage(req, res, 'Paramètres', `<h1>Paramètres</h1><details><summary>Activité récente du compte</summary>${events.map(e=>`<p>${L.esc(e.created_at)} · ${L.esc(e.action)}</p>`).join('') || '<p>Aucune activité.</p>'}</details><p><a class="btn btn-ghost" href="/app/parametres/export">Télécharger mes données (JSON)</a></p><form method="POST" action="/app/parametres" class="card"><label>Nom<input name="name" value="${L.esc(req.user.name)}"></label><label>Entreprise<input name="company" value="${L.esc(req.user.company)}"></label><button class="btn btn-primary" type="submit">Enregistrer</button></form>
   <form method="POST" action="/app/parametres/mot-de-passe" class="card"><h2>Changer mon mot de passe</h2><label>Mot de passe actuel<input name="current_password" type="password" autocomplete="current-password" required></label><label>Nouveau mot de passe (8 caractères minimum)<input name="new_password" type="password" minlength="8" maxlength="1024" autocomplete="new-password" required></label><p class="muted">Toutes vos sessions seront déconnectées après modification.</p><button class="btn btn-primary">Changer mon mot de passe</button></form>
   <form method="POST" action="/app/parametres/supprimer-compte" onsubmit="return confirm('Supprimer définitivement votre compte et vos données ?')" class="card"><h3>Supprimer mon compte</h3><p class="muted">Cette action est irréversible. Les obligations de conservation doivent être vérifiées avant exploitation commerciale.</p><label>Confirmez votre mot de passe<input name="password" type="password" autocomplete="current-password" required></label><button class="btn btn-danger" type="submit">Supprimer mon compte</button></form>`);
