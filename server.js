@@ -131,9 +131,11 @@ app.get('/faq', (req, res) => page(req, res, 'FAQ', `<section class="wrap narrow
 <details><summary>Comment payer ?</summary><p>Le paiement en ligne et les abonnements ne sont pas intégrés.</p></details>
 <details><summary>Comment annuler ?</summary><p>La gestion des abonnements n’est pas encore disponible.</p></details>
 <details><summary>Mes données sont-elles en sécurité ?</summary><p>Mots de passe hachés, sessions signées, accès administrateur séparé. Voir la politique de confidentialité.</p></details></section>`));
-app.get('/contact', (req, res) => page(req, res, 'Contact', `<section class="wrap narrow"><h1>Contact</h1>${req.query.ok ? msg('Message enregistré. Aucune notification email automatique n’est envoyée.') : ''}<p>Pour toute question, créez une demande d’assistance depuis votre espace (gratuit), ou écrivez-nous via le formulaire ci-dessous.</p><form method="POST" action="/contact"><label>Nom<input name="name" required></label><label>Email<input name="email" type="email" required></label><label>Message<textarea name="message" rows="5" required></textarea></label><button class="btn btn-primary" type="submit">Envoyer</button></form></section>`));
+app.get('/contact', (req, res) => page(req, res, 'Contact', `<section class="wrap narrow"><h1>Contact</h1>${req.query.ok ? msg('Message enregistré. Aucune notification email automatique n’est envoyée.') : ''}<p>Pour toute question, créez une demande d’assistance depuis votre espace (gratuit), ou écrivez-nous via le formulaire ci-dessous.</p><form method="POST" action="/contact"><label>Nom<input name="name" maxlength="160" required></label><label>Email<input name="email" type="email" maxlength="254" required></label><label>Message<textarea name="message" rows="5" maxlength="5000" required></textarea></label><button class="btn btn-primary" type="submit">Envoyer</button></form></section>`));
 app.post('/contact', rateLimit, (req, res) => {
-  db.prepare("INSERT INTO support_tickets (user_id, category, subject, message) VALUES (0, 'autre', ?, ?)").run('Contact site : ' + (req.body.name || ''), (req.body.message || '') + ' — contact : ' + (req.body.email || ''));
+  const {name, email, message} = req.body;
+  if (typeof name !== 'string' || !name.trim() || name.length > 160 || typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof message !== 'string' || !message.trim() || message.length > 5000) return res.status(400).send('Informations de contact invalides.');
+  db.prepare("INSERT INTO support_tickets (user_id, category, subject, message) VALUES (0, 'autre', ?, ?)").run('Contact site : ' + name.trim(), message.trim() + ' — contact : ' + email);
   res.redirect('/contact?ok=1');
 });
 app.get('/cgv', (req, res) => page(req, res, 'Conditions générales', V.legalPage('Conditions générales', '<p>Les services sont fournis tels quels. Les tarifs affichés sont ceux en vigueur au moment de la commande. Un abonnement n’est actif qu’après confirmation du paiement. Les offres payantes et la résiliation automatique ne sont pas disponibles. Les commissions partenaires ne sont comptabilisées que lorsqu’elles sont confirmées par le fournisseur.</p><p>Ce document est un modèle à faire valider par un professionnel du droit avant exploitation commerciale.</p>')));
@@ -704,10 +706,15 @@ app.post('/app/boutique/produits/:id/modifier', requireAuth, (req, res) => {
   res.redirect('/app/boutique');
 });
 app.post('/app/boutique/produits/:id/commander', requireAuth, (req, res) => {
-  const p = db.prepare('SELECT * FROM products WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!p || p.stock < 1) return res.redirect('/app/boutique?err=stock');
-  db.prepare('INSERT INTO orders (user_id, product_id, qty, total, status) VALUES (?, ?, 1, ?, ?)').run(req.user.id, p.id, p.price, 'en attente');
-  db.prepare('UPDATE products SET stock = stock - 1 WHERE id = ?').run(p.id);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const p = db.prepare('SELECT * FROM products WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+    if (!p || p.stock < 1) { db.exec('ROLLBACK'); return res.redirect('/app/boutique?err=stock'); }
+    const updated = db.prepare('UPDATE products SET stock = stock - 1 WHERE id = ? AND user_id = ? AND stock > 0').run(p.id, req.user.id);
+    if (!updated.changes) { db.exec('ROLLBACK'); return res.redirect('/app/boutique?err=stock'); }
+    db.prepare('INSERT INTO orders (user_id, product_id, qty, total, status) VALUES (?, ?, 1, ?, ?)').run(req.user.id, p.id, p.price, 'en attente');
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/app/boutique');
 });
 app.post('/app/boutique/produits/:id/supprimer', requireAuth, (req, res) => {
@@ -760,11 +767,13 @@ app.get('/app/studio', requireAuth, (req, res) => {
 // Documents
 app.get('/app/documents', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM documents WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  appPage(req, res, 'Documents', `<h1>Documents</h1><form method="POST" action="/app/documents/ajouter" class="card"><h3>Nouveau document</h3><label>Nom<input name="name" required></label><label>Contenu<textarea name="content" rows="4"></textarea></label><button class="btn btn-primary" type="submit">Enregistrer</button></form>
+  appPage(req, res, 'Documents', `<h1>Documents</h1><form method="POST" action="/app/documents/ajouter" class="card"><h3>Nouveau document</h3><label>Nom<input name="name" maxlength="200" required></label><label>Contenu<textarea name="content" rows="4" maxlength="50000"></textarea></label><button class="btn btn-primary" type="submit">Enregistrer</button></form>
   ${rows.map(d => `<div class="card"><h3>${L.esc(d.name)}</h3><p>${L.esc(d.content.slice(0, 120))}</p><a class="btn btn-ghost" href="/app/documents/${d.id}/telecharger">Télécharger</a></div>`).join('') || '<p>Aucun document.</p>'}`);
 });
 app.post('/app/documents/ajouter', requireAuth, (req, res) => {
-  db.prepare('INSERT INTO documents (user_id, name, content) VALUES (?, ?, ?)').run(req.user.id, req.body.name, req.body.content);
+  const {name, content = ''} = req.body;
+  if (typeof name !== 'string' || !name.trim() || name.length > 200 || typeof content !== 'string' || content.length > 50000) return res.status(400).send('Document invalide : nom ou contenu incorrect.');
+  db.prepare('INSERT INTO documents (user_id, name, content) VALUES (?, ?, ?)').run(req.user.id, name.trim(), content);
   res.redirect('/app/documents');
 });
 app.get('/app/documents/:id/telecharger', requireAuth, (req, res) => {
@@ -986,9 +995,10 @@ app.get('/admin/tarifs', requireAdmin, (req, res) => {
 });
 app.post('/admin/tarifs', requireAdmin, (req, res) => {
   const keys = Object.keys(getPricing());
-  for (const k of keys) { const v = req.body[k]; if (v === undefined || v === '' || !Number.isFinite(Number(v)) || Number(v) < 0) return res.status(400).send('Tarifs invalides : saisissez des nombres positifs.'); }
-  for (const k of keys) setPricing(k, req.body[k]);
-  audit(req.user.id, 'tarifs modifiés');
+  for (const k of keys) { const v = req.body[k]; if (typeof v !== 'string' || !v.trim() || !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 1000000 || (k.startsWith('commission_') && Number(v) > 100)) return res.status(400).send('Tarifs invalides : saisissez des valeurs de 0 à 1 000 000 (commissions de 0 à 100 %).'); }
+  db.exec('BEGIN IMMEDIATE');
+  try { for (const k of keys) setPricing(k, req.body[k]); audit(req.user.id, 'tarifs modifiés'); db.exec('COMMIT'); }
+  catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/admin/tarifs?ok=1');
 });
 app.get('/admin/finances', requireAdmin, (req, res) => {
