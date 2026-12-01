@@ -50,7 +50,7 @@ function homePage(pricing) {
     ['🌐', 'Création de site', 'Configurez votre futur site en 12 étapes simples, sans aucune compétence technique.', '/configurateur'],
     ['🤖', 'Outils de texte', 'Descriptions, idées et modèles de réponses : génération locale sans modèle IA externe.', '/outils'],
     ['💼', 'Gestion d’entreprise', 'CRM, devis, factures, projets et documents centralisés dans un seul espace.', '/app'],
-    ['📅', 'Réservations', 'Enregistrez des rendez-vous et suivez leur statut.', '/app/reservations'],
+    ['📅', 'Réservations', 'Définissez des créneaux UTC et recevez des demandes de rendez-vous.', '/app/reservations'],
     ['🛒', 'Boutique en ligne', 'Ajoutez vos produits, gérez vos stocks et suivez vos commandes.', '/app/boutique'],
     ['🎨', 'Studio graphique', 'Créez des visuels et bannières, puis exportez-les en PNG.', '/app/studio']
   ];
@@ -62,7 +62,7 @@ function homePage(pricing) {
 <div class="cta-row"><a class="btn btn-primary btn-lg" href="/inscription">Commencer gratuitement</a><a class="btn btn-ghost btn-lg" href="#fonctionnalites">Découvrir les fonctionnalités</a></div>
 <p class="note">Sans engagement. Paiement en ligne et abonnements payants non disponibles pour le moment.</p></div>
 <div class="hero-card"><h3>Aperçu de votre espace</h3><ul class="mini-list">
-<li>📁 Projets de site suivis étape par étape</li><li>👥 Clients, devis et factures</li><li>🤖 Crédits de texte et historique de consommation</li><li>📊 Revenus et dépenses en temps réel</li></ul>
+<li>📁 Projets de site suivis étape par étape</li><li>👥 Clients, devis et factures</li><li>🤖 Crédits de texte et historique de consommation</li><li>📅 Rendez-vous et suivi des demandes</li></ul>
 <a class="btn btn-primary" href="/configurateur">Configurer mon site</a></div>
 </div></section>
 <section class="wrap" id="fonctionnalites"><h2>Les problèmes que nous résolvons</h2>
@@ -75,14 +75,14 @@ function homePage(pricing) {
 ${cards.map(c => `<div class="card"><div class="card-ico">${c[0]}</div><h3>${c[1]}</h3><p>${c[2]}</p><a class="btn btn-ghost" href="${c[3]}">Découvrir</a></div>`).join('')}
 </div></section>
 <section class="band"><div class="wrap"><h2>Créez votre site en 6 étapes</h2>
-<ol class="steps"><li>Créez votre compte</li><li>Choisissez vos outils ou services</li><li>Configurez votre projet</li><li>Consultez les tarifs</li><li>Validez votre commande ou abonnement</li><li>Suivez votre projet depuis votre espace</li></ol>
+<ol class="steps"><li>Créez votre compte</li><li>Choisissez vos outils ou services</li><li>Configurez votre projet</li><li>Consultez les tarifs</li><li>Transmettez votre demande de devis</li><li>Suivez votre projet depuis votre espace</li></ol>
 <a class="btn btn-primary btn-lg" href="/configurateur">Configurer mon site</a></div></section>
 <section class="wrap" id="tarifs"><h2>Nos tarifs, en toute transparence</h2>
 <div class="grid-4">${plans.map(p => `<div class="card price-card"><h3>${p.name}</h3><div class="price">${p.price}</div><p>${p.desc}</p><ul>${p.feats.map(f => `<li>✓ ${f}</li>`).join('')}</ul><a class="btn btn-primary" href="/inscription">Créer un compte</a></div>`).join('')}</div>
 <p class="note">Création de site sur mesure : Essentiel ${money(pricing.site_essentiel)} · Professionnel ${money(pricing.site_pro)} · Premium ${money(pricing.site_premium)} · E-commerce dès ${money(pricing.site_ecommerce)}. Tarifs de lancement, modifiables par l’administrateur.</p></section>
 <section class="wrap"><h2>Questions fréquentes</h2>
 <details><summary>La plateforme est-elle vraiment gratuite au départ ?</summary><p>Oui. L’offre Gratuite (0 €) donne accès au tableau de bord, au configurateur et à 20 crédits de texte. Aucune carte bancaire n’est demandée à l’inscription.</p></details>
-<details><summary>Comment fonctionne le paiement ?</summary><p>Les commandes sont enregistrées puis confirmées par l’administrateur. Le paiement en ligne et la souscription ne sont pas disponibles.</p></details>
+<details><summary>Comment fonctionne le paiement ?</summary><p>Le paiement en ligne et la souscription ne sont pas disponibles. Les demandes de site sont enregistrées pour étude.</p></details>
 <details><summary>Les outils de texte sont-ils illimités ?</summary><p>Non. Chaque génération consomme des crédits, avec un solde et un historique visibles. Aucun crédit illimité n’est proposé.</p></details>
 <details><summary>Puis-je annuler mon abonnement ?</summary><p>La souscription et l’annulation automatisées ne sont pas encore disponibles.</p></details>
 </section>
@@ -95,7 +95,7 @@ function featuresPage() {
     ['Outils de texte sans IA', [['Assistant rédactionnel', 'Génération locale de descriptions et de textes.', '/outils'], ['Aide au référencement', 'Vérification de vos titres et descriptions SEO.', '/outils'], ['Aide commerciale', 'Modèles de réponses et de relances clients.', '/outils'], ['Génération d’idées', 'Idées de contenu pour vos réseaux sociaux.', '/outils']]],
     ['Gestion d’entreprise', [['CRM', 'Clients, notes et suivi des prospects.', '/app/clients'], ['Devis', 'Créez et suivez vos devis.', '/app/devis'], ['Factures', 'Émettez et suivez vos factures.', '/app/factures'], ['Projets et tâches', 'Suivez vos projets internes, tâches et échéances.', '/app/gestion-projets'], ['Documents', 'Centralisez vos documents.', '/app/documents']]],
     ['Marketing', [['SEO', 'Pages sectorielles et métadonnées optimisées.', '/solutions'], ['Analyses', 'Tableau de bord financier réservé à l’administration.', '/admin/finances']]],
-    ['Commerce', [['Boutique', 'Produits, stocks et commandes.', '/app/boutique'], ['Réservations', 'Saisie manuelle et suivi des rendez-vous.', '/app/reservations'], ['Partenaires', 'Marketplace de services partenaires.', '/partenaires']]]
+    ['Commerce', [['Boutique', 'Produits, stocks et commandes.', '/app/boutique'], ['Réservations', 'Demandes publiques, disponibilités hebdomadaires UTC et suivi des rendez-vous.', '/app/reservations'], ['Partenaires', 'Marketplace de services partenaires.', '/partenaires']]]
   ];
   return `<section class="wrap"><h1>Fonctionnalités</h1><p class="lead">Les outils sont en cours de développement ; les fonctions et intégrations indisponibles sont signalées.</p>
   ${cats.map(([t, items]) => `<h2>${t}</h2><div class="grid-3">${items.map(i => `<div class="card"><h3>${i[0]}</h3><p>${i[1]}</p><a class="btn btn-ghost" href="${i[2]}">Ouvrir</a></div>`).join('')}</div>`).join('')}</section>`;
@@ -105,7 +105,7 @@ function sectorPage(sector, pricing) {
   return `<section class="wrap"><p><a href="/solutions">← Solutions</a></p><h1>Création de site internet pour ${esc(sector.toLowerCase())}</h1>
   <p class="lead">Un site clair, rapide et adapté à votre activité, configuré en quelques minutes puis réalisé sur mesure.</p>
   <div class="grid-3">
-  <div class="card"><h3>Ce que contient votre site</h3><ul><li>Pages essentielles (accueil, services, contact)</li><li>Formulaire de demande de devis</li><li>Carte géographique et avis clients</li><li>Structure SEO de base</li></ul></div>
+  <div class="card"><h3>Options à discuter</h3><ul><li>Pages essentielles (accueil, services, contact)</li><li>Formulaire de demande de devis</li><li>Carte géographique et avis clients</li><li>Structure SEO de base</li></ul><p>Le périmètre exact et les intégrations sont à confirmer dans le devis.</p></div>
   <div class="card"><h3>Tarifs de lancement</h3><p>Site essentiel : <strong>${money(pricing.site_essentiel)}</strong><br>Site professionnel : <strong>${money(pricing.site_pro)}</strong><br>Page supplémentaire : <strong>${money(pricing.page_supplementaire)}</strong></p></div>
   <div class="card"><h3>Comment démarrer</h3><p>1. Configurez votre site<br>2. Recevez un récapitulatif chiffré<br>3. Suivez l’avancement depuis votre espace</p></div>
   </div>

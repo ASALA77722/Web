@@ -54,3 +54,4 @@ label{display:block;margin:12px 0;font-weight:600}input,select,textarea{width:10
 pre{white-space:pre-wrap;overflow-wrap:anywhere}code{overflow-wrap:anywhere}input,textarea,select{font:inherit;max-width:100%}canvas{max-width:100%;height:auto}.card{overflow-wrap:anywhere}
 @media(max-width:640px){.site-header .wrap{padding-top:12px;padding-bottom:12px}.main-nav{top:100%;max-height:calc(100vh - 65px);overflow-y:auto;align-items:stretch}.main-nav a{padding:6px 0}.hero{padding:30px 0}.app-side{gap:2px}.app-side a{padding:8px}.steps-nav{line-height:2}.cta-row .btn{max-width:100%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.site-section{margin:18px 0;background:var(--card);border-radius:8px;overflow-wrap:anywhere}.site-section img{display:block;max-width:100%;height:auto}.site-button{display:inline-block;padding:10px 16px;background:#2458db;color:#fff;border-radius:8px;text-decoration:none}

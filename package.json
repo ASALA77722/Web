@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node tests/integration.js"
+    "test": "node tests/integration.js && node tests/migration.js"
   },
   "repository": {
     "type": "git",

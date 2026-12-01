@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const { db, getPricing, setPricing, getSetting, setSetting } = require('./db');
 const L = require('./lib');
 const V = require('./views');
+const E = require('./editor');
+const B = require('./booking');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -14,6 +16,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // --- Sécurité de base ---
 app.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -155,7 +158,7 @@ function cfgForm(step, proj, pricing) {
     case 1: return `<h2>Étape 1 — Votre activité</h2>${radios(L.SECTORS, P.sector, 'sector')}`;
     case 2: return `<h2>Étape 2 — Objectif du site</h2>${radios(L.OBJECTIVES, P.objective, 'objective')}`;
     case 3: return `<h2>Étape 3 — Type de site</h2>${radios(L.SITE_TYPES, P.site_type, 'site_type')}`;
-    case 4: return `<h2>Étape 4 — Pages souhaitées</h2>${checks(L.PAGE_CHOICES, pages, 'pages')}<label>Page personnalisée (optionnel)<input name="custom_page" placeholder="Ex : Tarifs spécifiques"></label>`;
+    case 4: return `<h2>Étape 4 — Pages souhaitées</h2>${checks(L.PAGE_CHOICES, pages, 'pages')}<label>Pages personnalisées (une par ligne, maximum 10)<textarea name="custom_page" maxlength="1000" placeholder="Ex : Tarifs spécifiques">${L.esc(pages.filter(x => !L.PAGE_CHOICES.includes(x)).join('\n'))}</textarea></label>`;
     case 5: return `<h2>Étape 5 — Identité visuelle</h2><label>Couleur principale<input type="color" name="color_main" value="${L.esc(idn.color_main || '#2563eb')}"></label><label>Couleur secondaire<input type="color" name="color_second" value="${L.esc(idn.color_second || '#f59e0b')}"></label><label>Typographie<select name="font"><option ${idn.font === 'Sans-serif' ? 'selected' : ''}>Sans-serif</option><option ${idn.font === 'Serif' ? 'selected' : ''}>Serif</option><option ${idn.font === 'Moderne' ? 'selected' : ''}>Moderne</option></select></label><label>Style général<select name="style"><option ${idn.style === 'Moderne' ? 'selected' : ''}>Moderne</option><option ${idn.style === 'Classique' ? 'selected' : ''}>Classique</option><option ${idn.style === 'Élégant' ? 'selected' : ''}>Élégant</option><option ${idn.style === 'Minimal' ? 'selected' : ''}>Minimal</option></select></label><label>Forme des boutons<select name="btn_shape"><option ${idn.btn_shape === 'Arrondis' ? 'selected' : ''}>Arrondis</option><option ${idn.btn_shape === 'Rectangulaires' ? 'selected' : ''}>Rectangulaires</option></select></label>`;
     case 6: return `<h2>Étape 6 — Direction graphique</h2><p>Exemples de styles indicatifs : aucun modèle prêt à publier.</p><div class="grid-3">${L.TEMPLATES.map(t => `<label class="card check-card"><input type="radio" name="template" value="${t.id}" ${P.template === t.id ? 'checked' : ''}><strong>${t.name}</strong><p>${t.desc}</p></label>`).join('')}</div>`;
     case 7: return `<h2>Étape 7 — Fonctionnalités</h2>${checks(L.FEATURE_CHOICES, feats, 'features')}`;
@@ -164,7 +167,7 @@ function cfgForm(step, proj, pricing) {
     case 10: return `<h2>Étape 10 — Domaine & hébergement</h2><p class="muted">Aucun domaine gratuit ni hébergement permanent gratuit n’est promis. Choisissez une option :</p><label class="check"><input type="radio" name="hosting" value="Je possède déjà un domaine" ${dom.hosting === 'Je possède déjà un domaine' ? 'checked' : ''}> Je possède déjà un domaine</label><label class="check"><input type="radio" name="hosting" value="Achat d’un domaine à prévoir" ${dom.hosting === 'Achat d’un domaine à prévoir' ? 'checked' : ''}> Achat d’un domaine à prévoir (coût annuel selon extension)</label><label class="check"><input type="radio" name="hosting" value="Hébergement à prévoir" ${dom.hosting === 'Hébergement à prévoir' ? 'checked' : ''}> Hébergement à prévoir (forfait mensuel selon prestataire)</label>`;
     case 11: {
       const price = L.calcProjectPrice(P, pricing);
-      return `<h2>Étape 11 — Récapitulatif</h2><ul class="mini-list"><li>Activité : ${L.esc(P.sector || '—')}</li><li>Objectif : ${L.esc(P.objective || '—')}</li><li>Type : ${L.esc(P.site_type || '—')}</li><li>Pages : ${pages.map(L.esc).join(', ') || '—'}</li><li>Modèle : ${L.esc(P.template || '—')}</li><li>Fonctionnalités : ${feats.map(L.esc).join(', ') || '—'}</li></ul><p class="price">Prix estimé : ${L.money(price)}</p><p class="muted">Prix calculé à partir des tarifs administrables. Le devis final tient compte du temps de travail et des frais techniques.</p>`;
+      return `<h2>Étape 11 — Récapitulatif</h2><ul class="mini-list"><li>Activité : ${L.esc(P.sector || '—')}</li><li>Objectif : ${L.esc(P.objective || '—')}</li><li>Type : ${L.esc(P.site_type || '—')}</li><li>Pages : ${pages.map(L.esc).join(', ') || '—'}</li><li>Modèle : ${L.esc(P.template || '—')}</li><li>Fonctionnalités : ${feats.map(L.esc).join(', ') || '—'}</li><li>Identité : ${L.esc(JSON.stringify(idn))}</li><li>Éléments disponibles : ${L.esc(Object.entries(cont).filter(([k,v]) => v).map(([k]) => k).join(', ') || '—')}</li><li>SEO : ${L.esc(JSON.stringify(seo))}</li><li>Domaine et hébergement : ${L.esc(dom.hosting || '—')}</li></ul><p class="price">Prix estimé : ${L.money(price)}</p><p class="muted">Prix calculé à partir des tarifs administrables. Le devis final tient compte du temps de travail et des frais techniques.</p>`;
     }
     case 12: return `<h2>Étape 12 — Demande de devis</h2><label>Nom du projet<input name="name" value="${L.esc(P.name || '')}" required></label><p class="muted">Votre demande est enregistrée dans votre espace et visible par l’administrateur. Aucun email ni paiement automatique.</p>`;
   }
@@ -174,13 +177,16 @@ app.get('/configurateur', (req, res) => {
   const u = currentUser(req);
   let proj = null;
   if (req.query.projet && u) proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(Number(req.query.projet), u.id);
-  const step = Math.min(12, Math.max(1, Number(req.query.etape || 1)));
+  const step = Number(req.query.etape || 1);
+  if (!Number.isInteger(step) || step < 1 || step > 12) return res.status(400).send('Étape invalide.');
   const pricing = getPricing();
   const stepsNav = CFG_STEPS.map((s, i) => `<span class="${i + 1 === step ? 'on' : ''}">${i + 1}. ${s}</span>`).join(' · ');
   if (!u) return page(req, res, 'Configurateur de site', `<section class="wrap narrow"><h1>Configurateur de site</h1><p>Connectez-vous ou créez un compte gratuit avant de commencer : vos réponses seront enregistrées et vous pourrez reprendre votre projet.</p><div class="cta-row"><a class="btn btn-primary" href="/inscription">Créer un compte</a><a class="btn" href="/connexion?next=%2Fconfigurateur">Se connecter</a></div></section>`);
+  if (req.query.projet && !proj) return res.status(404).send('Projet introuvable.');
+  if (!proj && step > 1) return res.redirect('/configurateur');
   const body = `<section class="wrap"><h1>Configurateur de site</h1><p class="steps-nav">${stepsNav}</p>
   ${req.query.ok ? msg('Étape enregistrée.') : ''}${req.query.err ? msg('Veuillez remplir cette étape.', false) : ''}
-  <form method="POST" action="/configurateur?etape=${step}${proj ? '&projet=' + proj.id : ''}">${cfgForm(step, proj, pricing)}
+  <form method="POST" action="/configurateur?etape=${step}${proj ? '&projet=' + proj.id : ''}">${cfgForm(step, proj || (L.SECTORS.includes(req.query.secteur) ? {sector:req.query.secteur} : null), pricing)}
   <div class="cta-row">${step > 1 ? `<a class="btn btn-ghost" href="/configurateur?etape=${step - 1}${proj ? '&projet=' + proj.id : ''}">← Retour</a>` : ''}<button class="btn btn-primary" type="submit">${step === 12 ? 'Envoyer ma demande' : 'Continuer →'}</button></div></form>
   <p class="muted">Connectez-vous avant de commencer : vos réponses sont enregistrées à chaque étape.</p></section>`;
   page(req, res, 'Configurateur de site', body);
@@ -194,19 +200,28 @@ app.post('/configurateur', requireAuth, (req, res) => {
   if (!proj && step !== 1) return res.status(400).send('Commencez à la première étape.');
   if (!Number.isInteger(step) || step < 1 || step > 12) return res.status(400).send('Étape invalide.');
   if ((step === 1 && !L.SECTORS.includes(req.body.sector)) || (step === 2 && !L.OBJECTIVES.includes(req.body.objective)) || (step === 3 && !L.SITE_TYPES.includes(req.body.site_type)) || (step === 6 && !L.TEMPLATES.some(t => t.id === req.body.template))) return res.redirect(`/configurateur?etape=${step}${proj ? '&projet=' + proj.id : ''}&err=1`);
+  const b = req.body;
+  const list = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
+  if (step === 4) {
+    const pages = list(b.pages), custom = b.custom_page || '';
+    if (pages.length > L.PAGE_CHOICES.length || pages.some(x => typeof x !== 'string' || !L.PAGE_CHOICES.includes(x)) || typeof custom !== 'string' || custom.length > 1000 || custom.split('\n').filter(x=>x.trim()).length > 10 || custom.split('\n').some(x=>x.trim().length > 100)) return res.status(400).send('Pages invalides.');
+  }
+  if (step === 5 && (['color_main','color_second'].some(k => b[k] !== undefined && (typeof b[k] !== 'string' || !/^#[0-9a-f]{6}$/i.test(b[k]))) || (b.font !== undefined && !['Sans-serif','Serif','Moderne'].includes(b.font)) || (b.style !== undefined && !['Moderne','Classique','Élégant','Minimal'].includes(b.style)) || (b.btn_shape !== undefined && !['Arrondis','Rectangulaires'].includes(b.btn_shape)))) return res.status(400).send('Identité visuelle invalide.');
+  if (step === 7 && (list(b.features).length > L.FEATURE_CHOICES.length || list(b.features).some(x=>typeof x !== 'string' || !L.FEATURE_CHOICES.includes(x)))) return res.status(400).send('Fonctionnalités invalides.');
+  if (step === 9 && ['seo_title','seo_desc','seo_local'].some(k=>b[k] !== undefined && (typeof b[k] !== 'string' || b[k].length > 500))) return res.status(400).send('Champs SEO invalides.');
+  if (step === 10 && b.hosting !== undefined && !['Je possède déjà un domaine','Achat d’un domaine à prévoir','Hébergement à prévoir'].includes(b.hosting)) return res.status(400).send('Option de domaine invalide.');
   if (!proj) {
     const info = db.prepare('INSERT INTO projects (user_id, name, sector) VALUES (?, ?, ?)').run(u.id, 'Projet de site', req.query.secteur || '');
     proj = db.prepare('SELECT * FROM projects WHERE id = ?').get(info.lastInsertRowid);
   }
-  const b = req.body;
   const upd = {};
   if (step === 1) upd.sector = b.sector;
   if (step === 2) upd.objective = b.objective;
   if (step === 3) upd.site_type = b.site_type;
-  if (step === 4) { const p = [].concat(b.pages || []); if (b.custom_page) p.push(b.custom_page); upd.pages = JSON.stringify(p); }
+  if (step === 4) { const custom = (b.custom_page || '').split('\n').map(x=>x.trim()).filter(Boolean); upd.pages = JSON.stringify([...new Set([...list(b.pages), ...custom])]); }
   if (step === 5) upd.identity = JSON.stringify({ color_main: b.color_main, color_second: b.color_second, font: b.font, style: b.style, btn_shape: b.btn_shape });
   if (step === 6) upd.template = b.template;
-  if (step === 7) upd.features = JSON.stringify([].concat(b.features || []));
+  if (step === 7) upd.features = JSON.stringify([...new Set(list(b.features))]);
   if (step === 8) upd.content = JSON.stringify({ logo: !!b.have_logo, textes: !!b.have_textes, photos: !!b.have_photos, coordonnées: !!b.have_coordonnées, couleurs: !!b.have_couleurs, 'infos commerciales': !!b['have_infos commerciales'] });
   if (step === 9) upd.seo = JSON.stringify({ title: b.seo_title, desc: b.seo_desc, local: b.seo_local });
   if (step === 10) upd.domain = JSON.stringify({ hosting: b.hosting });
@@ -215,7 +230,7 @@ app.post('/configurateur', requireAuth, (req, res) => {
   const fresh = db.prepare('SELECT * FROM projects WHERE id = ?').get(proj.id);
   if (step === 11) db.prepare('UPDATE projects SET price = ? WHERE id = ?').run(L.calcProjectPrice(fresh, getPricing()), proj.id);
   if (step === 12) {
-    if (typeof b.name !== 'string' || !b.name.trim() || !fresh.sector || !fresh.objective || !fresh.site_type || !fresh.template) return res.status(400).send('Complétez les étapes essentielles avant de demander un devis.');
+    if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 200 || !fresh.sector || !fresh.objective || !fresh.site_type || !fresh.template) return res.status(400).send('Complétez les étapes essentielles avant de demander un devis.');
     // Une demande n'est ni une commande ni une facture. Geler son estimation et son contenu.
     db.prepare("UPDATE projects SET name = ?, status = 'devis demandé', price = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND status = 'brouillon'").run(b.name.trim(), L.calcProjectPrice(fresh, getPricing()), proj.id, u.id);
     return res.redirect('/app/projets?ok=1');
@@ -248,6 +263,8 @@ app.post('/app/projets/:id/supprimer', requireAuth, (req, res) => {
   const owned = db.prepare('SELECT id, status FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!owned) return res.status(404).send('Projet introuvable.');
   if (owned.status !== 'brouillon') return res.status(409).send('Une demande transmise ne peut pas être supprimée ici. Contactez le support.');
+  db.prepare('DELETE FROM editor_history WHERE project_id = ?').run(owned.id);
+  db.prepare('DELETE FROM editor_state WHERE project_id = ?').run(owned.id);
   db.prepare('DELETE FROM site_sections WHERE project_id = ?').run(owned.id);
   db.prepare('DELETE FROM projects WHERE id = ? AND user_id = ?').run(owned.id, req.user.id);
   res.redirect('/app/projets');
@@ -255,19 +272,23 @@ app.post('/app/projets/:id/supprimer', requireAuth, (req, res) => {
 app.get('/app/projets/:id/editeur', requireAuth, (req, res) => {
   const p = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!p) return res.status(404).send('Projet introuvable.');
-  const secs = db.prepare('SELECT * FROM site_sections WHERE project_id = ? ORDER BY ord').all(p.id);
-  const idn = JSON.parse(p.identity || '{}');
-  appPage(req, res, 'Éditeur de site', `<h1>Éditeur — ${L.esc(p.name)}</h1>
-  <p class="muted">Publication : non disponible : aucune intégration de publication n’est développée.</p>
-  <div class="cta-row"><button class="btn btn-ghost" id="prevDesktop">Aperçu ordinateur</button><button class="btn btn-ghost" id="prevMobile">Aperçu mobile</button></div>
-  <div id="preview" class="preview" style="--c:${L.esc(idn.color_main || '#2563eb')}">
-  ${secs.map(s => `<section class="prev-sec"><h3 style="color:${L.esc(s.color)}">${L.esc(s.title)}</h3><p>${L.esc(s.text)}</p></section>`).join('') || '<p class="muted">Ajoutez votre première section ci-dessous.</p>'}</div>
-  <h2>Sections</h2>
-  ${secs.map(s => `<div class="card"><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/modifier"><label>Titre<input name="title" value="${L.esc(s.title)}"></label><label>Texte<textarea name="text">${L.esc(s.text)}</textarea></label><label>Couleur<input type="color" name="color" value="${L.esc(s.color)}"></label><button class="btn btn-primary" type="submit">Enregistrer</button></form>
-  <div class="cta-row"><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/monter"><button class="btn btn-ghost" type="submit">↑ Monter</button></form><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/supprimer" onsubmit="return confirm('Supprimer cette section ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div></div>`).join('')}
-  <form method="POST" action="/app/projets/${p.id}/sections/ajouter" class="card"><h3>Ajouter une section</h3><label>Titre<input name="title" required></label><label>Texte<textarea name="text"></textarea></label><label>Couleur<input type="color" name="color" value="#2563eb"></label><button class="btn btn-primary" type="submit">Ajouter</button></form>`);
+  const secs = E.sections(p.id);
+  const fields = (s = {}) => `<label>Titre<input name="title" value="${L.esc(s.title || '')}" maxlength="200" required></label><label>Texte<textarea name="text" maxlength="3000">${L.esc(s.text || '')}</textarea></label><label>Couleur<input type="color" name="color" value="${L.esc(/^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#2563eb')}"></label><label>Image (URL HTTPS)<input name="image_url" value="${L.esc(s.image_url || '')}" placeholder="https://…"></label><label>Texte alternatif de l’image<input name="image_alt" maxlength="200" value="${L.esc(s.image_alt || '')}"></label><label>Texte du bouton (facultatif)<input name="button_text" maxlength="100" value="${L.esc(s.button_text || '')}"></label><label>Lien du bouton (HTTPS, chemin interne ou ancre)<input name="button_url" value="${L.esc(s.button_url || '')}"></label><label>Police<select name="font">${[['sans','Sans-serif'],['serif','Serif'],['mono','Monospace']].map(([k,v])=>`<option value="${k}" ${s.font === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Espacement intérieur (0 à 100 px)<input type="number" min="0" max="100" name="spacing" value="${Number.isInteger(s.spacing) && s.spacing >= 0 && s.spacing <= 100 ? s.spacing : 24}"></label>`;
+  appPage(req, res, 'Éditeur de site', `<h1>Éditeur — ${L.esc(p.name)}</h1><p class="muted">Enregistrez chaque section avant de changer de page. La publication n’est pas intégrée. Le fichier HTML téléchargé peut être hébergé séparément ; les images restent chargées depuis leurs URL.</p>
+  <div class="cta-row"><button class="btn btn-ghost" type="button" id="prevDesktop">Aperçu ordinateur</button><button class="btn btn-ghost" type="button" id="prevMobile">Aperçu mobile</button><a class="btn btn-ghost" href="/app/projets/${p.id}/telecharger-html">Télécharger le HTML</a><form method="POST" action="/app/projets/${p.id}/sections/annuler"><button class="btn" type="submit">Annuler la dernière modification</button></form><form method="POST" action="/app/projets/${p.id}/sections/retablir"><button class="btn" type="submit">Rétablir</button></form></div>
+  ${req.query.historique ? msg('Aucune autre modification à ' + (req.query.historique === 'annuler' ? 'annuler.' : 'rétablir.'), false) : ''}
+  <div id="preview" class="preview">${secs.map(E.renderSection).join('') || '<p class="muted">Ajoutez votre première section ci-dessous.</p>'}</div><h2>Sections</h2>
+  ${secs.map(s => `<div class="card"><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/modifier">${fields(s)}<button class="btn btn-primary" type="submit">Enregistrer</button></form><div class="cta-row"><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/monter"><button class="btn" type="submit">↑ Monter</button></form><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/descendre"><button class="btn" type="submit">↓ Descendre</button></form><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/supprimer" onsubmit="return confirm('Supprimer cette section ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div></div>`).join('')}
+  <form method="POST" action="/app/projets/${p.id}/sections/ajouter" class="card"><h3>Ajouter une section</h3>${fields()}<button class="btn btn-primary" type="submit">Ajouter</button></form>`);
 });
-// Chaque mutation de section vérifie le propriétaire et l'appartenance au projet.
+app.get('/app/projets/:id/telecharger-html', requireAuth, (req, res) => {
+  const p = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!p) return res.status(404).send('Projet introuvable.');
+  res.set('Cache-Control', 'no-store');
+  res.set('Content-Disposition', 'attachment; filename="site.html"');
+  res.type('html').send(E.standalone(p, E.sections(p.id)));
+});
+// Toutes les mutations vérifient le propriétaire du projet et de la section.
 app.use('/app/projets/:id/sections', requireAuth, (req, res, next) => {
   const project = db.prepare('SELECT id FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!project) return res.status(404).send('Projet introuvable.');
@@ -276,26 +297,46 @@ app.use('/app/projets/:id/sections', requireAuth, (req, res, next) => {
   next();
 });
 app.post('/app/projets/:id/sections/ajouter', requireAuth, (req, res) => {
-  const max = db.prepare('SELECT COALESCE(MAX(ord),0) m FROM site_sections WHERE project_id = ?').get(req.params.id).m;
-  db.prepare('INSERT INTO site_sections (project_id, title, text, color, ord) VALUES (?, ?, ?, ?, ?)').run(req.params.id, req.body.title, req.body.text, req.body.color, max + 1);
+  const data = E.validate(req.body);
+  if (!data) return res.status(400).send('Section invalide. Vérifiez le titre, la couleur, les liens HTTPS et les champs du bouton.');
+  if (E.sections(req.params.id).length >= 30) return res.status(400).send('Maximum de 30 sections par projet.');
+  E.mutate(req.params.id, () => {
+    const max = db.prepare('SELECT COALESCE(MAX(ord),0) m FROM site_sections WHERE project_id = ?').get(req.params.id).m;
+    db.prepare('INSERT INTO site_sections (project_id,title,text,color,ord,image_url,image_alt,button_text,button_url,font,spacing) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(req.params.id,data.title,data.text,data.color,max+1,data.image_url,data.image_alt,data.button_text,data.button_url,data.font,data.spacing);
+    return true;
+  });
   res.redirect(`/app/projets/${req.params.id}/editeur`);
 });
 app.post('/app/projets/:id/sections/:sid/modifier', requireAuth, (req, res) => {
-  db.prepare('UPDATE site_sections SET title = ?, text = ?, color = ? WHERE id = ?').run(req.body.title, req.body.text, req.body.color, req.params.sid);
+  const data = E.validate(req.body);
+  if (!data) return res.status(400).send('Section invalide. Vérifiez le titre, la couleur, les liens HTTPS et les champs du bouton.');
+  E.mutate(req.params.id, () => !!db.prepare('UPDATE site_sections SET title=?,text=?,color=?,image_url=?,image_alt=?,button_text=?,button_url=?,font=?,spacing=? WHERE id=? AND project_id=?').run(data.title,data.text,data.color,data.image_url,data.image_alt,data.button_text,data.button_url,data.font,data.spacing,req.params.sid,req.params.id).changes);
   res.redirect(`/app/projets/${req.params.id}/editeur`);
 });
 app.post('/app/projets/:id/sections/:sid/supprimer', requireAuth, (req, res) => {
-  db.prepare('DELETE FROM site_sections WHERE id = ?').run(req.params.sid);
+  E.mutate(req.params.id, () => !!db.prepare('DELETE FROM site_sections WHERE id=? AND project_id=?').run(req.params.sid,req.params.id).changes);
   res.redirect(`/app/projets/${req.params.id}/editeur`);
 });
-app.post('/app/projets/:id/sections/:sid/monter', requireAuth, (req, res) => {
-  const s = db.prepare('SELECT * FROM site_sections WHERE id = ?').get(req.params.sid);
-  if (s) {
-    const prev = db.prepare('SELECT * FROM site_sections WHERE project_id = ? AND ord < ? ORDER BY ord DESC LIMIT 1').get(s.project_id, s.ord);
-    if (prev) { db.prepare('UPDATE site_sections SET ord = ? WHERE id = ?').run(prev.ord, s.id); db.prepare('UPDATE site_sections SET ord = ? WHERE id = ?').run(s.ord, prev.id); }
-  }
-  res.redirect(`/app/projets/${req.params.id}/editeur`);
-});
+for (const [action, dir] of [['monter', -1], ['descendre', 1]]) {
+  app.post(`/app/projets/:id/sections/:sid/${action}`, requireAuth, (req, res) => {
+    E.mutate(req.params.id, () => {
+      const rows = E.sections(req.params.id), i = rows.findIndex(s => String(s.id) === req.params.sid), other = rows[i + dir];
+      if (i < 0 || !other) return false;
+      // Renumérotation stable même si les anciennes sections ont des ordres identiques.
+      [rows[i], rows[i+dir]] = [rows[i+dir], rows[i]];
+      const update = db.prepare('UPDATE site_sections SET ord = ? WHERE id = ? AND project_id = ?');
+      rows.forEach((s,j)=>update.run(j+1,s.id,req.params.id));
+      return true;
+    });
+    res.redirect(`/app/projets/${req.params.id}/editeur`);
+  });
+}
+for (const [action, dir] of [['annuler', -1], ['retablir', 1]]) {
+  app.post(`/app/projets/:id/sections/${action}`, requireAuth, (req, res) => {
+    const ok = E.history(req.params.id, dir);
+    res.redirect(`/app/projets/${req.params.id}/editeur${ok ? '' : '?historique=' + action}`);
+  });
+}
 // Gestion des projets internes, distincte des demandes de site.
 app.get('/app/gestion-projets', requireAuth, (req, res) => {
   const projects = db.prepare('SELECT * FROM mgmt_projects WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
@@ -411,19 +452,91 @@ app.get('/app/factures/:id/telecharger', requireAuth, (req, res) => docDownload(
 // Réservations
 app.get('/app/reservations', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM reservations WHERE user_id = ? ORDER BY date DESC').all(req.user.id);
-  appPage(req, res, 'Réservations', `<h1>Réservations</h1><form method="POST" action="/app/reservations/ajouter" class="card"><h3>Nouvelle réservation</h3><label>Service<input name="service" required></label><label>Client<input name="client_name"></label><label>Date<input name="date" type="date"></label><label>Heure<input name="time" type="time"></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
-  ${rows.map(r => `<div class="card"><h3>${L.esc(r.service)}</h3><p>${L.esc(r.client_name)} · ${L.esc(r.date)} ${L.esc(r.time)} · ${L.esc(r.status)}</p><form method="POST" action="/app/reservations/${r.id}/statut"><select name="status"><option ${r.status === 'en attente' ? 'selected' : ''}>en attente</option><option ${r.status === 'confirmée' ? 'selected' : ''}>confirmée</option><option ${r.status === 'refusée' ? 'selected' : ''}>refusée</option><option ${r.status === 'annulée' ? 'selected' : ''}>annulée</option></select><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div>`).join('') || '<p>Aucune réservation.</p>'}`);
+  appPage(req, res, 'Réservations', `<h1>Réservations</h1><p>Les horaires sont en UTC. <a href="/app/reservations/disponibilites">Configurer les services et la réservation publique</a></p><form method="POST" action="/app/reservations/ajouter" class="card"><h3>Nouvelle réservation</h3><label>Service<input name="service" required></label><label>Client<input name="client_name"></label><label>Date<input name="date" type="date"></label><label>Heure<input name="time" type="time"></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
+  ${rows.map(r => `<div class="card"><h3>${L.esc(r.service)}</h3><p>${L.esc(r.client_name)} · ${L.esc(r.email || '')} · ${L.esc(r.date)} ${L.esc(r.time)} UTC ${r.duration ? `· ${r.duration} min` : ''} · ${L.esc(r.status)}</p><form method="POST" action="/app/reservations/${r.id}/statut"><select name="status"><option ${r.status === 'en attente' ? 'selected' : ''}>en attente</option><option ${r.status === 'confirmée' ? 'selected' : ''}>confirmée</option><option ${r.status === 'refusée' ? 'selected' : ''}>refusée</option><option ${r.status === 'annulée' ? 'selected' : ''}>annulée</option></select><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div>`).join('') || '<p>Aucune réservation.</p>'}`);
 });
 app.post('/app/reservations/ajouter', requireAuth, (req, res) => {
   const { service = '', client_name = '', date = '', time = '' } = req.body;
   if ([service, client_name, date, time].some(x => typeof x !== 'string' || x.length > 200) || !service.trim() || (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) || (time && !/^\d{2}:\d{2}$/.test(time))) return res.status(400).send('Réservation invalide.');
+  if (date) { const d = new Date(date + 'T00:00:00.000Z'); if (Number.isNaN(d.getTime()) || d.toISOString().slice(0,10) !== date) return res.status(400).send('Date invalide.'); }
+  if (time && B.minutes(time) === null) return res.status(400).send('Heure invalide.');
+  if (date && time && B.overlapping(req.user.id, date, B.minutes(time), 15)) return res.status(409).send('Ce créneau est déjà occupé.');
   db.prepare('INSERT INTO reservations (user_id, service, client_name, date, time) VALUES (?, ?, ?, ?, ?)').run(req.user.id, service.trim(), client_name, date, time);
   res.redirect('/app/reservations');
 });
 app.post('/app/reservations/:id/statut', requireAuth, (req, res) => {
   if (!['en attente', 'confirmée', 'refusée', 'annulée'].includes(req.body.status)) return res.status(400).send('Statut invalide.');
+  const r = db.prepare('SELECT * FROM reservations WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!r) return res.status(404).send('Réservation introuvable.');
+  if (['confirmée','en attente'].includes(req.body.status) && r.date && B.minutes(r.time) !== null && B.overlapping(req.user.id,r.date,B.minutes(r.time),r.duration || 15,r.id)) return res.status(409).send('Ce créneau est déjà occupé.');
   db.prepare('UPDATE reservations SET status = ? WHERE id = ? AND user_id = ?').run(req.body.status, req.params.id, req.user.id);
   res.redirect('/app/reservations');
+});
+// Services et plages hebdomadaires ; toutes les heures sont explicitement UTC.
+const WEEKDAYS = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
+app.get('/app/reservations/disponibilites', requireAuth, (req, res) => {
+  let setting = db.prepare('SELECT * FROM booking_settings WHERE user_id = ?').get(req.user.id);
+  if (!setting) {
+    db.prepare('INSERT OR IGNORE INTO booking_settings (user_id,token) VALUES (?,?)').run(req.user.id,crypto.randomBytes(24).toString('hex'));
+    setting = db.prepare('SELECT * FROM booking_settings WHERE user_id = ?').get(req.user.id);
+  }
+  const services = db.prepare('SELECT * FROM booking_services WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const hours = db.prepare('SELECT * FROM booking_hours WHERE user_id = ? ORDER BY weekday').all(req.user.id);
+  appPage(req, res, 'Disponibilités', `<h1>Réservation publique</h1><p>Fuseau UTC : les horaires ne sont pas convertis automatiquement à l’heure locale. Créneaux de 15 minutes, demandes jusqu’à 90 jours. Aucune notification email ni paiement n’est envoyé.</p><p>Statut : <strong>${setting.enabled ? 'activée' : 'désactivée'}</strong>.</p><p>Le lien est non répertorié, mais toute personne qui le possède peut envoyer une demande. Ne partagez pas de données sensibles.</p><p>${setting.enabled ? `<a class="btn" href="/reserver/${L.esc(setting.token)}">Ouvrir mon lien public</a>` : ''}</p><form method="POST" action="/app/reservations/publication"><input type="hidden" name="enabled" value="${setting.enabled ? '0' : '1'}"><button class="btn btn-primary">${setting.enabled ? 'Désactiver les demandes' : 'Activer les demandes'}</button></form>
+  <form class="card" method="POST" action="/app/reservations/services"><h2>Ajouter un service</h2><label>Nom<input name="name" maxlength="120" required></label><label>Durée en minutes (multiple de 15, de 15 à 480)<input name="duration" type="number" min="15" max="480" step="15" value="30" required></label><button class="btn">Ajouter</button></form>
+  ${services.map(service=>`<div class="card"><strong>${L.esc(service.name)}</strong> · ${service.duration} min · ${service.active ? 'actif' : 'désactivé'}<form method="POST" action="/app/reservations/services/${service.id}/basculer"><button class="btn">${service.active ? 'Désactiver' : 'Activer'}</button></form></div>`).join('') || '<p>Aucun service.</p>'}
+  <h2>Horaires hebdomadaires UTC</h2><p>Une plage par jour. Les rendez-vous existants en attente ou confirmés bloquent les créneaux.</p>${WEEKDAYS.map((day,n)=>{const h=hours.find(x=>x.weekday===n);return `<form class="card" method="POST" action="/app/reservations/horaires"><h3>${day}</h3><input type="hidden" name="weekday" value="${n}"><label>Début UTC<input name="start" type="time" step="900" value="${h ? B.time(h.start_minute) : '09:00'}"></label><label>Fin UTC<input name="end" type="time" step="900" value="${h ? B.time(h.end_minute) : '17:00'}"></label><label class="check"><input type="checkbox" name="enabled" value="1" ${h ? 'checked' : ''}> Disponible ce jour</label><button class="btn">Enregistrer</button></form>`}).join('')}`);
+});
+app.post('/app/reservations/publication', requireAuth, (req, res) => {
+  if (!['0','1'].includes(req.body.enabled)) return res.status(400).send('Statut invalide.');
+  const r = db.prepare('UPDATE booking_settings SET enabled = ? WHERE user_id = ?').run(Number(req.body.enabled),req.user.id);
+  if (!r.changes) return res.status(400).send('Ouvrez les paramètres de réservation avant activation.');
+  res.redirect('/app/reservations/disponibilites');
+});
+app.post('/app/reservations/services', requireAuth, (req, res) => {
+  const {name, duration} = req.body;
+  if (typeof name !== 'string' || !name.trim() || name.length > 120 || typeof duration !== 'string' || !/^\d+$/.test(duration) || Number(duration) < 15 || Number(duration) > 480 || Number(duration)%15) return res.status(400).send('Service ou durée invalide.');
+  if (db.prepare('SELECT COUNT(*) AS n FROM booking_services WHERE user_id = ?').get(req.user.id).n >= 50) return res.status(400).send('Maximum de 50 services.');
+  db.prepare('INSERT INTO booking_services (user_id,name,duration) VALUES (?,?,?)').run(req.user.id,name.trim(),Number(duration));
+  res.redirect('/app/reservations/disponibilites');
+});
+app.post('/app/reservations/services/:id/basculer', requireAuth, (req, res) => {
+  const r = db.prepare('UPDATE booking_services SET active = 1 - active WHERE id = ? AND user_id = ?').run(req.params.id,req.user.id);
+  if (!r.changes) return res.status(404).send('Service introuvable.');
+  res.redirect('/app/reservations/disponibilites');
+});
+app.post('/app/reservations/horaires', requireAuth, (req, res) => {
+  const {weekday, start, end, enabled} = req.body;
+  if (typeof weekday !== 'string' || !/^[0-6]$/.test(weekday) || (enabled !== undefined && enabled !== '1')) return res.status(400).send('Jour invalide.');
+  if (!enabled) db.prepare('DELETE FROM booking_hours WHERE user_id = ? AND weekday = ?').run(req.user.id,Number(weekday));
+  else {
+    const a = B.minutes(start), b = B.minutes(end);
+    if (a === null || b === null || a%15 || b%15 || a >= b) return res.status(400).send('Plage invalide : utilisez des multiples de 15 minutes.');
+    db.prepare('INSERT INTO booking_hours (user_id,weekday,start_minute,end_minute) VALUES (?,?,?,?) ON CONFLICT(user_id,weekday) DO UPDATE SET start_minute=excluded.start_minute,end_minute=excluded.end_minute').run(req.user.id,Number(weekday),a,b);
+  }
+  res.redirect('/app/reservations/disponibilites');
+});
+function publicBooking(req, res, next) {
+  res.set('X-Robots-Tag', 'noindex, nofollow'); res.set('Cache-Control', 'no-store');
+  const setting = db.prepare("SELECT b.*, u.name, u.company FROM booking_settings b JOIN users u ON u.id=b.user_id WHERE b.token = ? AND b.enabled = 1").get(req.params.token);
+  if (!setting) return res.status(404).send('Réservation indisponible.');
+  req.booking = setting; next();
+}
+app.get('/reserver/:token', publicBooking, (req, res) => {
+  const services = db.prepare('SELECT * FROM booking_services WHERE user_id = ? AND active = 1 ORDER BY name').all(req.booking.user_id);
+  const service = services.find(s=>String(s.id) === req.query.service);
+  const date = typeof req.query.date === 'string' ? req.query.date : '';
+  const times = service && B.validDate(date) ? B.slots(req.booking.user_id,service,date) : [];
+  const dest = `/reserver/${encodeURIComponent(req.booking.token)}`;
+  page(req, res, 'Demander un rendez-vous', `<section class="wrap narrow"><h1>Demander un rendez-vous</h1><p>Professionnel : <strong>${L.esc(req.booking.company || req.booking.name || 'Professionnel')}</strong></p><p>Tous les horaires sont en UTC. Votre demande devra être confirmée par le professionnel ; aucun paiement ou email automatique n’est envoyé.</p>${req.query.ok ? msg('Demande enregistrée, en attente de confirmation.') : ''}${req.query.err ? msg('Créneau indisponible ou informations invalides. Choisissez un autre créneau.',false) : ''}<form method="GET" action="${dest}" class="card"><label>Service<select name="service" required><option value="">Choisir</option>${services.map(s=>`<option value="${s.id}" ${service?.id === s.id ? 'selected' : ''}>${L.esc(s.name)} · ${s.duration} min</option>`).join('')}</select></label><label>Date (UTC)<input type="date" name="date" value="${L.esc(date)}" required></label><button class="btn">Voir les créneaux</button></form>${service && B.validDate(date) ? (times.length ? `<form method="POST" action="${dest}" class="card"><input type="hidden" name="service" value="${service.id}"><input type="hidden" name="date" value="${L.esc(date)}"><label>Créneau UTC<select name="time" required>${times.map(t=>`<option>${t}</option>`).join('')}</select></label><label>Votre nom<input name="name" maxlength="120" required></label><label>Votre email<input type="email" name="email" maxlength="254" required></label><p>Ces informations sont transmises au professionnel pour traiter votre demande.</p><button class="btn btn-primary">Envoyer la demande</button></form>` : '<p>Aucun créneau disponible pour ce jour.</p>') : ''}</section>`);
+});
+app.post('/reserver/:token', rateLimit, publicBooking, (req, res) => {
+  const dest = `/reserver/${encodeURIComponent(req.booking.token)}`;
+  const {service, date, time, name, email} = req.body;
+  if (typeof service !== 'string' || !/^\d+$/.test(service) || typeof name !== 'string' || !name.trim() || name.length > 120 || typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || B.minutes(time) === null || !B.validDate(date)) return res.redirect(dest+'?err=1');
+  const row = db.prepare('SELECT * FROM booking_services WHERE id = ? AND user_id = ? AND active = 1').get(service,req.booking.user_id);
+  if (!row || !B.reserve(req.booking.user_id,req.booking.token,row,date,B.minutes(time),name.trim(),email.trim())) return res.redirect(dest+'?err=1');
+  res.redirect(dest+'?ok=1');
 });
 // Boutique
 app.get('/app/boutique', requireAuth, (req, res) => {
@@ -576,6 +689,10 @@ app.get('/app/parametres/export', requireAuth, (req, res) => {
   const account = db.prepare('SELECT id, email, name, company, role, plan, credits, created_at FROM users WHERE id = ?').get(uid);
   const data = { exporte_le: new Date().toISOString(), compte: account };
   for (const table of ['projects', 'clients', 'quotes', 'invoices', 'mgmt_projects', 'reservations', 'products', 'orders', 'purchases', 'documents', 'support_tickets', 'credit_tx', 'referrals']) data[table] = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).all(uid);
+  data.booking_settings = db.prepare('SELECT enabled FROM booking_settings WHERE user_id = ?').all(uid);
+  data.booking_services = db.prepare('SELECT * FROM booking_services WHERE user_id = ?').all(uid);
+  data.booking_hours = db.prepare('SELECT * FROM booking_hours WHERE user_id = ?').all(uid);
+  data.editor_history = db.prepare('SELECT h.* FROM editor_history h JOIN projects p ON h.project_id = p.id WHERE p.user_id = ?').all(uid);
   data.site_sections = db.prepare('SELECT s.* FROM site_sections s JOIN projects p ON s.project_id = p.id WHERE p.user_id = ?').all(uid);
   data.ticket_messages = db.prepare('SELECT m.* FROM ticket_messages m JOIN support_tickets t ON m.ticket_id = t.id WHERE t.user_id = ?').all(uid);
   data.tasks = db.prepare('SELECT t.* FROM tasks t JOIN mgmt_projects p ON t.project_id = p.id WHERE p.user_id = ?').all(uid);
@@ -593,6 +710,11 @@ app.post('/app/parametres/supprimer-compte', requireAuth, (req, res) => {
   if (req.user.role === 'admin' && db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n <= 1) return res.status(409).send('Le dernier administrateur ne peut pas supprimer son compte.');
   db.exec('BEGIN');
   try {
+    db.prepare('DELETE FROM booking_settings WHERE user_id = ?').run(uid);
+    db.prepare('DELETE FROM booking_services WHERE user_id = ?').run(uid);
+    db.prepare('DELETE FROM booking_hours WHERE user_id = ?').run(uid);
+    db.prepare('DELETE FROM editor_history WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
+    db.prepare('DELETE FROM editor_state WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
     db.prepare('DELETE FROM site_sections WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
     db.prepare('DELETE FROM ticket_messages WHERE ticket_id IN (SELECT id FROM support_tickets WHERE user_id = ?)').run(uid);
     db.prepare('DELETE FROM tasks WHERE project_id IN (SELECT id FROM mgmt_projects WHERE user_id = ?)').run(uid);
@@ -685,11 +807,15 @@ app.get('/admin/finances', requireAdmin, (req, res) => {
   <p class="muted">Les commissions ne sont pas suivies en montant : aucun revenu partenaire n’est comptabilisé.</p>
   <h2>Ajouter une dépense</h2><form method="POST" action="/admin/finances/depense" class="card"><label>Libellé<input name="label" required></label><label>Montant (€)<input name="amount" type="number" step="0.01" required></label><label>Catégorie<select name="category"><option>hébergement</option><option>api</option><option>fournisseur</option><option>paiement</option><option>logiciel</option><option>publicité</option><option>remboursement</option><option>autre</option></select></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
   ${expRows.map(e => `<p>${L.esc(e.label)} · ${L.money(e.amount)} · ${L.esc(e.category)} · ${L.esc(e.created_at)}</p>`).join('')}
-  <h2>Simulateur de revenus (illustratif)</h2><div class="card"><label>Sites vendus<input id="sim_sites" type="number" value="5"></label><label>Abonnés Starter<input id="sim_starter" type="number" value="50"></label><label>Abonnés Pro<input id="sim_pro" type="number" value="30"></label><label>Abonnés Business<input id="sim_business" type="number" value="10"></label><label>Packs crédits<input id="sim_packs" type="number" value="50"></label><label>Ventes partenaires<input id="sim_part" type="number" value="20"></label><button class="btn btn-primary" id="simBtn" type="button">Calculer</button><p id="simOut"></p><p class="muted">Chiffre purement illustratif, ni prévision ni bénéfice.</p></div>
-  <script>document.getElementById('simBtn').onclick=()=>{const p=${JSON.stringify(getPricing())};const v=id=>Number(document.getElementById(id).value)||0;const total=v('sim_sites')*p.site_pro+v('sim_starter')*p.plan_starter+v('sim_pro')*p.plan_pro+v('sim_business')*p.plan_business+v('sim_packs')*p.credits_300+v('sim_part')*20*(p.commission_marketplace/100);document.getElementById('simOut').textContent='Revenus bruts illustratifs : '+total.toFixed(2)+' €';};</script>`);
+  <h2>Simulateur de revenus (illustratif)</h2><p>Les montants sont des hypothèses et ne modifient pas les finances réelles. La commission partenaire est incluse seulement dans le scénario et ne signifie pas qu’un contrat existe.</p>
+  <form class="card" id="scenarioForm">
+  ${[['sites','Sites vendus',5],['sitePrice','Prix par site (€)',getPricing().site_pro],['starter','Abonnés Starter',50],['starterPrice','Prix Starter (€)',getPricing().plan_starter],['pro','Abonnés Pro',30],['proPrice','Prix Pro (€)',getPricing().plan_pro],['business','Abonnés Business',10],['businessPrice','Prix Business (€)',getPricing().plan_business],['packs','Packs de crédits',50],['packPrice','Prix par pack (€)',getPricing().credits_300],['partners','Ventes partenaires',20],['partnerPrice','Valeur moyenne d’une vente partenaire (€)',20],['commission','Commission hypothétique (%)',getPricing().commission_marketplace],['direct','Coûts directs (€)',0],['overhead','Autres dépenses (€)',0],['refunds','Remboursements (€)',0]].map(([id,label,value])=>`<label>${label}<input type="number" min="0" step="any" name="${id}" value="${L.esc(value)}" required></label>`).join('')}
+  <button class="btn btn-primary" type="submit">Calculer</button><div id="scenarioResult" role="status" aria-live="polite"></div><p class="muted">Marge indicative = revenus − remboursements − coûts directs. Résultat avant impôts = marge − autres dépenses. Ce n’est ni une prévision garantie ni le bénéfice net.</p></form><script src="/simulator.js" defer></script>`);
 });
 app.post('/admin/finances/depense', requireAdmin, (req, res) => {
-  db.prepare('INSERT INTO expenses (label, amount, category) VALUES (?, ?, ?)').run(req.body.label, Number(req.body.amount), req.body.category);
+  const { label, amount, category } = req.body;
+  if (typeof label !== 'string' || !label.trim() || label.length > 200 || typeof amount !== 'string' || !amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) < 0 || !['hébergement','api','fournisseur','paiement','logiciel','publicité','remboursement','autre'].includes(category)) return res.status(400).send('Dépense invalide.');
+  db.prepare('INSERT INTO expenses (label, amount, category) VALUES (?, ?, ?)').run(label.trim(), Number(amount), category);
   res.redirect('/admin/finances');
 });
 app.get('/admin/partenaires', requireAdmin, (req, res) => {

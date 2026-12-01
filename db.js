@@ -216,6 +216,26 @@ for (const table of ['quotes', 'invoices']) {
   if (!columns.some(c => c.name === 'client_name')) db.exec(`ALTER TABLE ${table} ADD COLUMN client_name TEXT NOT NULL DEFAULT ''`);
 }
 
+// Ajouts de l'éditeur : migration additive pour les sections existantes.
+const sectionColumns = new Set(db.prepare('PRAGMA table_info(site_sections)').all().map(c => c.name));
+for (const [column, definition] of Object.entries({ image_url: "TEXT NOT NULL DEFAULT ''", image_alt: "TEXT NOT NULL DEFAULT ''", button_text: "TEXT NOT NULL DEFAULT ''", button_url: "TEXT NOT NULL DEFAULT ''", font: "TEXT NOT NULL DEFAULT 'sans'", spacing: "INTEGER NOT NULL DEFAULT 24" })) {
+  if (!sectionColumns.has(column)) db.exec(`ALTER TABLE site_sections ADD COLUMN ${column} ${definition}`);
+}
+db.exec(`CREATE TABLE IF NOT EXISTS editor_history (
+  project_id INTEGER NOT NULL, version INTEGER NOT NULL, snapshot TEXT NOT NULL,
+  PRIMARY KEY(project_id, version)
+);
+CREATE TABLE IF NOT EXISTS editor_state (project_id INTEGER PRIMARY KEY, version INTEGER NOT NULL);`);
+
+// Réservations publiques, en créneaux UTC explicites.
+db.exec(`CREATE TABLE IF NOT EXISTS booking_settings (user_id INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, enabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS booking_services (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, duration INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS booking_hours (user_id INTEGER NOT NULL, weekday INTEGER NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL, PRIMARY KEY(user_id, weekday));`);
+const reservationColumns = new Set(db.prepare('PRAGMA table_info(reservations)').all().map(c => c.name));
+for (const [column, definition] of Object.entries({ duration: 'INTEGER NOT NULL DEFAULT 0', email: "TEXT NOT NULL DEFAULT ''", service_id: 'INTEGER' })) {
+  if (!reservationColumns.has(column)) db.exec(`ALTER TABLE reservations ADD COLUMN ${column} ${definition}`);
+}
+
 // Tarifs par défaut (administrables depuis /admin/tarifs)
 const DEFAULT_PRICING = {
   site_essentiel: '349', site_pro: '690', site_premium: '1190', site_ecommerce: '1490',
