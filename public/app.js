@@ -61,6 +61,9 @@ if (estimatePanel && wizardForm) {
       const nextTotal = result.ready ? result.total : 'Choisissez un type de site';
       if (total.textContent !== nextTotal && document.documentElement.dataset.motion !== 'off' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         total.classList.remove('estimate-updated'); void total.offsetWidth; total.classList.add('estimate-updated');
+        const token = estimatePanel.querySelector('.budget-token');
+        if (token) { token.classList.remove('coin-burst'); void token.offsetWidth; token.classList.add('coin-burst'); }
+
       }
       total.textContent = nextTotal;
       count.textContent = result.ready ? `${result.count} fonctionnalité(s) sélectionnée(s)` : 'Aucune estimation pour le moment';
@@ -76,6 +79,9 @@ if (estimatePanel && wizardForm) {
       if (requestId === sequence) status.textContent = 'Estimation non actualisée. Vérifiez vos choix ou réessayez.';
     }
   }
+  estimatePanel.querySelector('.budget-token')?.addEventListener('animationend', event => {
+    if (event.animationName === 'coin-burst') event.currentTarget.classList.remove('coin-burst');
+  });
   if ([3,4,7].includes(Number(estimatePanel.dataset.step))) {
     wizardForm.addEventListener('input', () => { ++sequence; clearTimeout(timer); timer=setTimeout(updateEstimate, 180); });
     wizardForm.addEventListener('change', () => { ++sequence; clearTimeout(timer); timer=setTimeout(updateEstimate, 80); });
