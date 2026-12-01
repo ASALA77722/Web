@@ -14,6 +14,10 @@ assert.notEqual(main(views.appMotion('/app/clients')),main(views.appMotion('/app
 assert.equal(main(views.appMotion('/app/clients/1/modifier')),main(views.appMotion('/app/clients')));
 const page = views.layout({title:'Test',body:'',pricing:{}});
 assert.match(page,/id="motionBtn"/);
+assert.match(page,/<div class="ambient-background" aria-hidden="true">/);
+assert.match(page,/href="#main-content"/);
+assert.match(page,/<main id="main-content" tabindex="-1">/);
+assert.match(page,/href="\/ambient.css"/);
 assert.match(page,/localStorage\.getItem\('motion'\)/);
 assert.match(views.homePage({}),/data-motion-scene/);
 assert.equal((views.homePage({}).match(/floating-coin/g) || []).length,5);

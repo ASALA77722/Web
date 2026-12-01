@@ -82,12 +82,15 @@ function layout({ title, desc, body, user, pricing, active = '' }) {
 <meta name="description" content="${esc(desc || 'Tous les outils essentiels pour créer, développer et gérer votre activité au même endroit.')}">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/finish.css">
+<link rel="stylesheet" href="/ambient.css">
 <script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark');if(localStorage.getItem('motion')==='off')document.documentElement.dataset.motion='off'}catch(e){}</script>
 </head><body>
+<div class="ambient-background" aria-hidden="true"><span class="ambient-grid"></span><span class="ambient-glow ambient-glow-a"></span><span class="ambient-glow ambient-glow-b"></span><span class="ambient-arc ambient-arc-a"></span><span class="ambient-arc ambient-arc-b"></span><span class="ambient-spark ambient-spark-a"></span><span class="ambient-spark ambient-spark-b"></span><span class="ambient-spark ambient-spark-c"></span></div>
+<a class="skip-link" href="#main-content">Aller au contenu</a>
 ${process.env.DEMO_EPHEMERAL === 'true' ? '<div class="demo-warning" role="status">Démo temporaire sans connexion : session invitée, données non récupérables et susceptibles d’être effacées. Ne saisissez aucune donnée réelle de client.</div>' : ''}
 <header class="site-header"><div class="wrap header-in">
 <a class="logo" href="/"><span class="logo-mark" aria-hidden="true">✳</span><span class="logo-word">Plateforme<b>Pro</b></span></a>
-<nav class="main-nav" id="mainNav">
+<nav class="main-nav" id="mainNav" aria-label="Navigation principale">
 <a href="/" class="${active==='accueil'?'on':''}">Accueil</a>
 <a href="/fonctionnalites">Fonctionnalités</a>
 <a href="/solutions">Solutions</a>
@@ -102,7 +105,7 @@ ${nav}
 <button class="icon-btn" id="themeBtn" aria-label="Changer le contraste">◐</button>
 <button class="icon-btn burger" id="burger" aria-label="Ouvrir le menu" aria-controls="mainNav" aria-expanded="false">☰</button>
 </div></div></header>
-<main>${body}</main>
+<main id="main-content" tabindex="-1">${body}</main>
 <footer class="site-footer"><div class="wrap footer-grid">
 <div><strong>◆ PlateformePro</strong><p>Tous les outils essentiels pour créer, développer et gérer votre activité au même endroit.</p></div>
 <div><strong>Produit</strong><a href="/fonctionnalites">Fonctionnalités</a><a href="/tarifs">Tarifs</a><a href="/configurateur">Configurateur de site</a><a href="/outils">Outils de texte</a></div>
@@ -115,7 +118,7 @@ ${nav}
 
 function homePage(pricing) {
   return `
-<section class="home-hero"><div class="wrap hero-layout">
+<section class="home-hero" data-motion-scene><div class="wrap hero-layout">
   <div class="hero-copy"><div class="eyebrow"><span class="status-dot"></span> L’ESPACE DE VOTRE ACTIVITÉ <span class="eyebrow-divider"></span> PLATEFORME PRO</div>
     <h1>Les grandes<br>idées méritent<br><em>un espace.</em></h1>
     <p class="hero-intro">Imaginez votre site. Organisez votre activité.<br>Avancez, à votre façon.</p>

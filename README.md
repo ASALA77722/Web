@@ -28,9 +28,9 @@ Express, SQLite, Nodemailer et le SDK Stripe sont les dépendances principales d
 
 ### Animations contextuelles
 
-L’accueil anime des objets liés aux sites, clients, projets et outils, ainsi que des pièces décoratives. Une scène de pièces accompagne les tarifs ; un jeton réagit lorsque l’estimation du configurateur change. Les 12 étapes du configurateur possèdent chacune une scène vectorielle ; certains choix changent l’objet présenté et la couleur principale se reflète dans la scène. Les rubriques de l’espace disposent elles aussi de pictogrammes animés adaptés. Ces éléments sont purement décoratifs : ils ne montrent pas des données ou des actions réelles.
+Un fond sombre animé (lumières, lignes orbitales et sculpture de l’accueil) accompagne les pages ; les sections apparaissent progressivement sans masquer le contenu en l’absence de JavaScript. L’accueil anime aussi des objets liés aux sites, clients, projets et outils, ainsi que des pièces décoratives. Une scène de pièces accompagne les tarifs ; un jeton réagit lorsque l’estimation du configurateur change. Les 12 étapes du configurateur possèdent chacune une scène vectorielle ; certains choix changent l’objet présenté et la couleur principale se reflète dans la scène. Les rubriques de l’espace disposent elles aussi de pictogrammes animés adaptés. Ces éléments sont purement décoratifs : ils ne montrent pas des données ou des actions réelles.
 
-Le bouton de pause dans l’en-tête arrête les mouvements et mémorise le choix dans le navigateur. Le réglage système « mouvement réduit » les désactive également. Les scènes hors écran sont mises en pause lorsque le navigateur prend en charge IntersectionObserver ; le contenu reste visible sans JavaScript. Les tarifs et les sauvegardes ne sont pas modifiés par ces animations.
+Le bouton de pause dans l’en-tête arrête les mouvements et mémorise le choix dans le navigateur. Le réglage système « mouvement réduit » les désactive également. Les scènes hors écran sont mises en pause lorsque le navigateur prend en charge IntersectionObserver ; les mouvements de fond se mettent également en pause lorsque l’onglet est masqué. Le contenu reste visible sans JavaScript. Les tarifs et les sauvegardes ne sont pas modifiés par ces animations.
 
 ### Refonte visuelle et estimation progressive
 

@@ -152,3 +152,15 @@ if (wizardForm && wizardMotion) {
     if (event.animationName === 'scene-react' && event.target.classList.contains('motion-object-main')) wizardMotion.classList.remove('motion-react');
   });
 }
+
+// Les fonds décoratifs ne travaillent pas lorsque l'onglet n'est pas visible.
+function syncPageVisibility() { document.documentElement.dataset.pageHidden = String(document.hidden); }
+syncPageVisibility();
+document.addEventListener('visibilitychange', syncPageVisibility);
+// Dévoiler les sections sans jamais masquer le contenu si JavaScript est absent.
+if ('IntersectionObserver' in window && !reducedMotion?.matches && document.documentElement.dataset.motion !== 'off') {
+  const revealObserver = new IntersectionObserver(entries => entries.forEach(entry => {
+    if (entry.isIntersecting) { entry.target.classList.add('ambient-reveal'); revealObserver.unobserve(entry.target); }
+  }), {threshold:.08});
+  document.querySelectorAll('.home-intro,.feature-editorial,.tools-grid,.management,.home-final,.pricing-section').forEach(el => revealObserver.observe(el));
+}

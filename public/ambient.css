@@ -1,0 +1,42 @@
+/* Fond animé indépendant des contenus et des commandes. */
+body{isolation:isolate}
+.ambient-background{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:#090a09}
+.ambient-grid,.ambient-glow,.ambient-arc,.ambient-spark{position:absolute;display:block;pointer-events:none}
+.ambient-grid{inset:-15%;opacity:.18;background-image:linear-gradient(#c9ba9512 1px,transparent 1px),linear-gradient(90deg,#c9ba9512 1px,transparent 1px);background-size:88px 88px;mask-image:radial-gradient(ellipse at 74% 26%,#000 0%,transparent 67%);animation:ambient-grid-drift 24s ease-in-out infinite alternate}
+.ambient-glow{width:62vw;height:62vw;max-width:900px;max-height:900px;border-radius:50%;opacity:.5;background:radial-gradient(circle,#a08b5e25,#645a3710 40%,transparent 70%)}
+.ambient-glow-a{right:-20%;top:-27%;animation:ambient-float-a 13s ease-in-out infinite alternate}.ambient-glow-b{left:-27%;bottom:-32%;opacity:.35;background:radial-gradient(circle,#8b7c5926,transparent 65%);animation:ambient-float-b 17s ease-in-out infinite alternate}
+.ambient-arc{width:85vw;height:32vw;max-width:1200px;max-height:450px;border:1px solid #bcab8330;border-radius:50%;right:-34%;top:18%;transform:rotate(-35deg);animation:ambient-arc-a 20s ease-in-out infinite alternate}.ambient-arc-b{width:70vw;height:35vw;right:-24%;top:31%;border-color:#d1c4a11c;border-style:dashed;animation:ambient-arc-b 24s ease-in-out infinite alternate}
+.ambient-spark{width:4px;height:4px;border-radius:50%;background:#d9c7a2;box-shadow:0 0 12px #d9c7a288;animation:ambient-sparkle 4s ease-in-out infinite}.ambient-spark-a{top:24%;right:17%}.ambient-spark-b{top:63%;right:8%;animation-delay:-1.5s}.ambient-spark-c{bottom:18%;left:14%;width:3px;height:3px;animation-delay:-2.5s}
+.skip-link{position:fixed;z-index:9999;left:14px;top:12px;padding:10px 16px;background:#f0e4c9;color:#151510;border-radius:7px;font-weight:700;transform:translateY(-160%)}.skip-link:focus{transform:translateY(0)}#main-content:focus{outline:none}
+/* L'image reste lisible sous deux voiles sombres ; seul son plan décoratif se déplace. */
+.home-hero{background:#090a09;isolation:isolate}
+.home-hero::before,.home-hero::after{content:'';position:absolute;inset:0;pointer-events:none}
+.home-hero::before{z-index:-2;background:linear-gradient(90deg,#090a09 3%,#090a09f2 37%,#090a0988 72%,#090a0950),linear-gradient(0deg,#090a09ed,transparent 30%),url('/hero-obsidian.jpg') center/cover no-repeat;animation:hero-background-drift 12s ease-in-out infinite alternate;transform-origin:72% 48%}
+.home-hero::after{z-index:-1;background:radial-gradient(ellipse at 74% 30%,#d5bc8940,transparent 28%),linear-gradient(115deg,transparent 47%,#e6d4aa0c 50%,transparent 56%);animation:hero-light-drift 10s ease-in-out infinite alternate}
+.hero-layout,.hero-bottom{position:relative;z-index:1}.hero-copy h1{animation:headline-arrive .7s cubic-bezier(.16,1,.3,1) both}.hero-copy .hero-intro{animation:headline-arrive .75s .1s cubic-bezier(.16,1,.3,1) both}.hero-copy .cta-row{animation:headline-arrive .75s .18s cubic-bezier(.16,1,.3,1) both}
+.hero-visual{border-color:#ded1b25c;box-shadow:inset 0 1px #fff2,0 28px 80px #0009,0 0 65px #c1a7730c}.workspace-illustration{box-shadow:0 35px 80px #000d,inset 0 1px #fff2,0 0 40px #d1b88612}.home-intro,.feature-editorial,.management{position:relative}.home-intro::before{content:'';position:absolute;top:0;left:32px;width:72px;height:1px;background:linear-gradient(90deg,#ddc69d,transparent)}
+.ambient-reveal{animation:section-arrive .7s cubic-bezier(.16,1,.3,1) both}
+/* Reflets, états de focus et surfaces cohérents sur les pages internes. */
+.card,.offer-card,.overview-stat,.wizard-content,.estimate-panel{box-shadow:inset 0 1px #ffffff0c,0 18px 50px #0005}
+.choice-card,.offer-card,.overview-stat,.app-side a,.btn{transition:border-color .22s ease,background-color .22s ease,transform .22s ease,box-shadow .22s ease}
+.choice-card:hover,.overview-stat:hover,.offer-card:hover{box-shadow:inset 0 1px #ffffff18,0 18px 38px #0008}
+:where(.hero-copy,.home-final,.pricing-hero-content,.overview-hero) .btn-primary{background-image:linear-gradient(110deg,#d9cba9 0%,#f2e8d0 43%,#e1d2b0 56%,#d9cba9 100%);background-size:210% 100%;animation:button-shimmer 9s ease-in-out infinite alternate}
+:focus-visible{outline:2px solid #ead5a9;outline-offset:4px}
+#mainNav a:focus-visible,.app-side a:focus-visible{border-radius:5px}
+@keyframes ambient-grid-drift{from{transform:translate3d(-1%,1%,0)}to{transform:translate3d(2%,-2%,0)}}
+@keyframes ambient-float-a{from{transform:translate3d(-4%,0,0) scale(.95)}to{transform:translate3d(8%,10%,0) scale(1.16)}}
+@keyframes ambient-float-b{from{transform:translate3d(0,4%,0)}to{transform:translate3d(13%,-12%,0) scale(1.1)}}
+@keyframes ambient-arc-a{from{transform:rotate(-38deg) translate3d(0,0,0)}to{transform:rotate(-25deg) translate3d(-5%,6%,0)}}
+@keyframes ambient-arc-b{from{transform:rotate(23deg) translate3d(0,0,0)}to{transform:rotate(10deg) translate3d(-8%,-5%,0)}}
+@keyframes ambient-sparkle{0%,100%{opacity:.25;transform:scale(.6)}50%{opacity:.9;transform:scale(1.5)}}
+@keyframes hero-background-drift{from{transform:scale(1.02) translate3d(0,0,0)}to{transform:scale(1.12) translate3d(-1.5%,-1%,0)}}
+@keyframes hero-light-drift{from{transform:translate3d(4%,0,0);opacity:.45}to{transform:translate3d(-5%,3%,0);opacity:1}}
+@keyframes headline-arrive{from{opacity:0;transform:translate3d(0,14px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes section-arrive{from{opacity:.7;transform:translate3d(0,16px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes button-shimmer{from{background-position:0 50%}to{background-position:100% 50%}}
+@media(max-width:640px){.home-hero{background:#090a09}.home-hero::before{background:linear-gradient(180deg,#090a09f5 0%,#090a09dc 48%,#090a09aa 75%,#090a09ed),url('/hero-obsidian.jpg') 72% center/auto 100% no-repeat;transform-origin:72% 45%}.home-hero::after{background:radial-gradient(ellipse at 72% 65%,#d5bc892c,transparent 36%)}.ambient-grid{background-size:65px 65px}.ambient-glow{width:100vw;height:100vw}.ambient-arc{width:120vw;height:50vw;right:-75%;top:20%}.ambient-arc-b{top:50%}.home-intro::before{left:20px}}
+.home-hero.motion-observed:not(.is-visible)::before,.home-hero.motion-observed:not(.is-visible)::after{animation-play-state:paused!important}
+html[data-page-hidden="true"] .ambient-background *,html[data-page-hidden="true"] .home-hero::before,html[data-page-hidden="true"] .home-hero::after{animation-play-state:paused!important}
+/* La pause explicite et la préférence système stoppent aussi ces nouveaux effets. */
+html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="off"] *::after{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
