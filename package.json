@@ -1,0 +1,25 @@
+{
+  "name": "web",
+  "version": "1.0.0",
+  "description": "Plateforme SaaS tout-en-un pour professionnels",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node tests/integration.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ASALA77722/Web.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/ASALA77722/Web/issues"
+  },
+  "homepage": "https://github.com/ASALA77722/Web#readme",
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}

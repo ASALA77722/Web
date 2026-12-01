@@ -1,0 +1,248 @@
+// Base de données SQLite (node:sqlite intégré, aucun service externe requis)
+const { DatabaseSync } = require('node:sqlite');
+const path = require('path');
+const fs = require('fs');
+
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data.db');
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  name TEXT DEFAULT '',
+  company TEXT DEFAULT '',
+  role TEXT DEFAULT 'user',
+  plan TEXT DEFAULT 'gratuit',
+  credits INTEGER DEFAULT 20,
+  created_at TEXT DEFAULT (datetime('now')),
+  reset_token TEXT DEFAULT '',
+  reset_expires TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  expires TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pricing (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT DEFAULT 'Mon projet',
+  sector TEXT DEFAULT '',
+  objective TEXT DEFAULT '',
+  site_type TEXT DEFAULT '',
+  pages TEXT DEFAULT '[]',
+  identity TEXT DEFAULT '{}',
+  template TEXT DEFAULT '',
+  features TEXT DEFAULT '[]',
+  content TEXT DEFAULT '{}',
+  seo TEXT DEFAULT '{}',
+  domain TEXT DEFAULT '{}',
+  status TEXT DEFAULT 'brouillon',
+  price REAL DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS site_sections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  type TEXT DEFAULT 'texte',
+  title TEXT DEFAULT '',
+  text TEXT DEFAULT '',
+  color TEXT DEFAULT '#2563eb',
+  ord INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  email TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  company TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  status TEXT DEFAULT 'prospect',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS quotes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  client_id INTEGER,
+  number TEXT DEFAULT '',
+  title TEXT DEFAULT '',
+  items TEXT DEFAULT '[]',
+  total REAL DEFAULT 0,
+  status TEXT DEFAULT 'brouillon',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS invoices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  client_id INTEGER,
+  number TEXT DEFAULT '',
+  title TEXT DEFAULT '',
+  items TEXT DEFAULT '[]',
+  total REAL DEFAULT 0,
+  paid REAL DEFAULT 0,
+  status TEXT DEFAULT 'émise',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS mgmt_projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT DEFAULT 'en cours',
+  deadline TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  done INTEGER DEFAULT 0,
+  due TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS reservations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  service TEXT DEFAULT '',
+  client_name TEXT DEFAULT '',
+  date TEXT DEFAULT '',
+  time TEXT DEFAULT '',
+  status TEXT DEFAULT 'en attente',
+  notes TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  price REAL DEFAULT 0,
+  stock INTEGER DEFAULT 0,
+  category TEXT DEFAULT '',
+  description TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  product_id INTEGER,
+  qty INTEGER DEFAULT 1,
+  total REAL DEFAULT 0,
+  status TEXT DEFAULT 'en attente',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  kind TEXT DEFAULT '',
+  label TEXT DEFAULT '',
+  amount REAL DEFAULT 0,
+  status TEXT DEFAULT 'en attente',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label TEXT DEFAULT '',
+  amount REAL DEFAULT 0,
+  category TEXT DEFAULT 'autre',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS partners (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  category TEXT DEFAULT '',
+  description TEXT DEFAULT '',
+  price TEXT DEFAULT '',
+  url TEXT DEFAULT '#',
+  commission_rate REAL DEFAULT 0,
+  commission_status TEXT DEFAULT 'non confirmé',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  category TEXT DEFAULT 'autre',
+  subject TEXT DEFAULT '',
+  message TEXT DEFAULT '',
+  status TEXT DEFAULT 'ouvert',
+  reply TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT DEFAULT '',
+  type TEXT DEFAULT 'note',
+  content TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS credit_tx (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  amount INTEGER DEFAULT 0,
+  reason TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS referrals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  referred_email TEXT DEFAULT '',
+  status TEXT DEFAULT 'en attente',
+  reward INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT DEFAULT ''
+);
+`);
+
+// Tarifs par défaut (administrables depuis /admin/tarifs)
+const DEFAULT_PRICING = {
+  site_essentiel: '349', site_pro: '690', site_premium: '1190', site_ecommerce: '1490',
+  page_supplementaire: '59', redaction_page: '39', refonte: '149',
+  plan_starter: '9.90', plan_pro: '19.90', plan_business: '39.90',
+  credits_100: '4.90', credits_300: '11.90', credits_1000: '29.90',
+  maint_essentielle: '19', maint_pro: '39', maint_premium: '79',
+  commission_marketplace: '15', commission_mise_en_relation: '10',
+  referral_reward: '50', option_boutique: '300', option_paiement: '150', option_reservation: '120', option_espace_client: '180', option_multilingue: '120', option_chat: '90'
+};
+for (const [k, v] of Object.entries(DEFAULT_PRICING)) {
+  db.prepare('INSERT OR IGNORE INTO pricing (key, value) VALUES (?, ?)').run(k, v);
+}
+function getPricing() {
+  const rows = db.prepare('SELECT key, value FROM pricing').all();
+  const p = {};
+  for (const r of rows) p[r.key] = r.value;
+  return p;
+}
+function setPricing(key, value) {
+  db.prepare('INSERT INTO pricing (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+}
+function getSetting(key, def = '') {
+  const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return r ? r.value : def;
+}
+function setSetting(key, value) {
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+}
+
+// Compte administrateur initial via variables d'environnement (jamais en clair dans le code)
+if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+  const crypto = require('crypto');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(process.env.ADMIN_PASSWORD, salt, 64).toString('hex');
+  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(process.env.ADMIN_EMAIL);
+  if (!existing) {
+    db.prepare("INSERT INTO users (email, password_hash, name, role, plan) VALUES (?, ?, 'Administrateur', 'admin', 'business')")
+      .run(process.env.ADMIN_EMAIL, salt + ':' + hash);
+    console.log('Compte administrateur créé : ' + process.env.ADMIN_EMAIL);
+  }
+}
+
+module.exports = { db, getPricing, setPricing, getSetting, setSetting };
