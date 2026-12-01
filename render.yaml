@@ -1,0 +1,19 @@
+# Démo temporaire uniquement : l'offre Free ne conserve pas la base SQLite.
+services:
+  - type: web
+    name: plateforme-pro-demo
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /sante
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.3
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_EPHEMERAL
+        value: 'true'
+      - key: SESSION_SECRET
+        generateValue: true

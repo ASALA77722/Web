@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node tests/passport.js && node tests/integration.js && node tests/migration.js && node tests/mail-integration.js && node tests/payment-integration.js && node tests/backup.js && node tests/production.js && node tests/stress.js",
+    "test": "node tests/passport.js && node tests/integration.js && node tests/migration.js && node tests/mail-integration.js && node tests/payment-integration.js && node tests/backup.js && node tests/production.js && node tests/stress.js && node tests/render-preview.js",
     "backup": "node scripts/backup.js",
     "test:repeat": "node scripts/repeat-tests.js"
   },

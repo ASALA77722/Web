@@ -1,4 +1,6 @@
 // Plateforme SaaS tout-en-un — serveur Express + SQLite
+// Démo Render uniquement : l’hébergeur fournit l’origine publique après création du service.
+if (!process.env.BASE_URL && process.env.RENDER === 'true' && process.env.DEMO_EPHEMERAL === 'true') process.env.BASE_URL = process.env.RENDER_EXTERNAL_URL;
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');

@@ -12,6 +12,7 @@ function layout({ title, desc, body, user, pricing, active = '' }) {
 <link rel="stylesheet" href="/style.css">
 <script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
 </head><body>
+${process.env.DEMO_EPHEMERAL === 'true' ? '<div class="demo-warning" role="status">Démo temporaire : les données peuvent être effacées. Ne saisissez aucune donnée réelle de client.</div>' : ''}
 <header class="site-header"><div class="wrap header-in">
 <a class="logo" href="/">◆ Plateforme<span>Pro</span></a>
 <nav class="main-nav" id="mainNav">

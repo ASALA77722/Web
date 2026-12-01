@@ -2,6 +2,12 @@
 
 > **Prototype fonctionnel, non prêt pour une commercialisation ou une mise en production.** Les paiements réels, les abonnements payants, une véritable IA et la publication de sites ne sont pas intégrés. Un parcours Stripe strictement en mode test et l’envoi SMTP pour la récupération de compte sont préparés, mais aucun fournisseur externe n’a été configuré ni testé. Aucun achat ou abonnement payant n'a été souscrit pendant ce travail. Les tarifs affichés sont des hypothèses, pas des offres achetables.
 
+## Regarder la démo sur Render (facultatif)
+
+[Créer la démo temporaire sur Render](https://render.com/deploy?repo=https://github.com/ASALA77722/Web/tree/arena/add5dc37-web)
+
+Ce bouton ouvre une création de service à approuver dans votre propre compte Render. Vérifiez avant de confirmer que l'offre indiquée est **Free** et sans frais ; ne poursuivez pas en cas de tarif. La démo est configurée avec un avertissement et une clé de session générée automatiquement. Après déploiement, ouvrez l'URL HTTPS en `onrender.com` affichée par Render. Le fichier `render.yaml` est réservé à une démonstration : la base SQLite est éphémère et ses comptes, demandes et données peuvent disparaître lors d’une mise en veille, d’un redémarrage ou d’un redéploiement. **Ne saisissez aucune donnée réelle, n'accueillez pas de clients et n'utilisez pas cette démo en production.** L'administrateur, SMTP et les paiements ne sont pas préconfigurés. La configuration est testée localement en simulant les variables Render, mais le déploiement réel n'a pas été effectué. Les déploiements automatiques sont désactivés ; un futur changement nécessite un déploiement manuel.
+
 ## A. Audit initial
 
 Express, SQLite, Nodemailer et le SDK Stripe sont les dépendances principales de la version actuelle. Le dépôt initial, à la révision `37fb50e`, ne contenait qu'un README et aucun code applicatif, base de données, route ou intégration. Il n'y avait donc pas de fonctionnalité ou de donnée existante à conserver. La nouvelle application utilise Node.js 22, Express 5 et SQLite via `node:sqlite` (API encore expérimentale dans Node 22), sans service payant. Un délai SQLite de 5 secondes aide à absorber les courts conflits d’écriture ; cela ne garantit pas une architecture multi-instance ni la haute disponibilité. Avant une mise à jour, sauvegarder la base ; des migrations additives créent les tables et colonnes manquantes au démarrage.
@@ -15,7 +21,7 @@ Express, SQLite, Nodemailer et le SDK Stripe sont les dépendances principales d
 - Réservations : services, plages hebdomadaires et lien public activable, créneaux UTC, demandes et protection contre les chevauchements ; sans notification ni paiement.
 - Simulateur financier avec quantités, tarifs, commissions hypothétiques, coûts et remboursements modifiables ; calculateur administratif de repère de prix à partir des coûts saisis.
 - Parcours Stripe **exclusivement de test** pour une offre fictive de site, webhook signé et idempotent, données séparées des revenus réels.
-- Sauvegarde SQLite cohérente et fichier Docker préparé (Docker non testé ici).
+- Sauvegarde SQLite cohérente, fichier Docker et configuration Render de démo préparés (ni Docker ni Render réel testés ici).
 - Vue d'administration des utilisateurs, demandes de sites détaillées et leur statut, tarifs, dépenses, partenaires et support ; simulateur indicatif.
 - Projets internes et tâches, recherche de contacts, suivi manuel des actions et dates dans le CRM et le tableau de bord, modification de produits, échange de messages de support dans l’espace client, export JSON des données et suppression du compte avec confirmation par mot de passe.
 - Interface responsive avec thème clair/sombre, menu mobile et CSS local.
@@ -56,7 +62,7 @@ Ces protections sont une base seulement : audit de sécurité indépendant, test
 
 ## H. Tests
 
-- `npm test` : campagne reproductible de 2 000 estimations, formulaires mal formés, isolation et requêtes simultanées sur deux processus (stock et crédits), panne simulée et retour arrière transactionnel du stock, puis comparateur selon le budget, repère de prix administratif, recherche et suivi clients, validation des outils de texte et débit des crédits ; calcul détaillé du passeport, isolement entre comptes et téléchargement, stabilité de l’estimation après changement des tarifs, demandes anciennes, tests HTTP, migrations, SMTP local factice, Stripe local simulé, sauvegarde SQLite WAL et configuration de production sur des bases temporaires isolées.
+- `npm test` : campagne reproductible de 2 000 estimations, formulaires mal formés, isolation et requêtes simultanées sur deux processus (stock et crédits), panne simulée et retour arrière transactionnel du stock, configuration de la démo Render simulée, puis comparateur selon le budget, repère de prix administratif, recherche et suivi clients, validation des outils de texte et débit des crédits ; calcul détaillé du passeport, isolement entre comptes et téléchargement, stabilité de l’estimation après changement des tarifs, demandes anciennes, tests HTTP, migrations, SMTP local factice, Stripe local simulé, sauvegarde SQLite WAL et configuration de production sur des bases temporaires isolées.
 - `node --check` : fichiers serveur, base, éditeur, réservations, utilitaires, vues et scripts client sans erreur de syntaxe.
 - SMTP simulé : expiration, usage unique et révocation des sessions ; Stripe simulé : signature, montants serveur, rejeu, clés live rejetées et absence de revenus réels. Pas de validation auprès d’un fournisseur externe.
 - Migration additive automatisée (`tests/migration.js`) sur une ancienne base SQLite : conservation d’un devis et d’une section, annulation après migration.
