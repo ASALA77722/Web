@@ -75,6 +75,7 @@ const net = require('node:net');
     const {DatabaseSync}=require('node:sqlite');const inspect=new DatabaseSync(path.join(dir,'test.db'));
     const originalPricing=Object.fromEntries(inspect.prepare('SELECT key,value FROM pricing').all().map(x=>[x.key,x.value]));
     assert.equal((await admin.post('/admin/tarifs',{...originalPricing,site_pro:'812'})).status,302);
+    const liveEstimate=await a.post('/configurateur/estimation',{project:id,step:'3',site_type:'Site professionnel'});assert.equal(liveEstimate.status,200);assert.equal(JSON.parse(liveEstimate.text).total,'812,00 €');assert.match(JSON.parse(liveEstimate.text).typePrices['Site professionnel'],/812,00/);
     assert.ok((await a.get(passportUrl)).text.includes('812'));
     assert.ok(!(await anon.get('/choisir?budget=800')).text.includes('Site professionnel, portfolio ou réservation</h2>'));
     assert.ok((await anon.get('/choisir?budget=812')).text.includes('Site professionnel, portfolio ou réservation</h2>'));

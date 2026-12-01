@@ -30,7 +30,7 @@ ${process.env.DEMO_EPHEMERAL === 'true' ? '<div class="demo-warning" role="statu
 ${nav}
 </nav>
 <div class="header-actions">
-<button class="icon-btn" id="themeBtn" aria-label="Basculer le thème">◐</button>
+<button class="icon-btn" id="themeBtn" aria-label="Changer le contraste">◐</button>
 <button class="icon-btn burger" id="burger" aria-label="Ouvrir le menu" aria-controls="mainNav" aria-expanded="false">☰</button>
 </div></div></header>
 <main>${body}</main>
@@ -45,54 +45,25 @@ ${nav}
 }
 
 function homePage(pricing) {
-  const plans = [
-    { name: 'Gratuit', price: '0 €', desc: 'Découvrir la plateforme', feats: ['Tableau de bord', 'Configurateur de site', '20 crédits pour modèles de texte'] },
-    { name: 'Starter', price: money(pricing.plan_starter) + '/mois', desc: 'Indépendants et petites activités', feats: ['Offre envisagée', 'Limites à définir', 'Souscription indisponible'] },
-    { name: 'Pro', price: money(pricing.plan_pro) + '/mois', desc: 'Professionnels actifs', feats: ['Offre envisagée', 'Limites à définir', 'Souscription indisponible'] },
-    { name: 'Business', price: money(pricing.plan_business) + '/mois', desc: 'Petites entreprises', feats: ['Offre envisagée', 'Limites à définir', 'Souscription indisponible'] }
-  ];
-  const cards = [
-    ['🌐', 'Création de site', 'Configurez votre futur site en 12 étapes simples, sans aucune compétence technique.', '/configurateur'],
-    ['🤖', 'Outils de texte', 'Descriptions, idées et modèles de réponses : génération locale sans modèle IA externe.', '/outils'],
-    ['💼', 'Gestion d’entreprise', 'CRM, devis, factures, projets et documents centralisés dans un seul espace.', '/app'],
-    ['📅', 'Réservations', 'Définissez des créneaux UTC et recevez des demandes de rendez-vous.', '/app/reservations'],
-    ['🛒', 'Catalogue produits', 'Ajoutez des produits et suivez vos stocks en interne. Aucune vitrine publique ni paiement intégré.', '/app/boutique'],
-    ['🎨', 'Studio graphique', 'Créez des visuels et bannières, puis exportez-les en PNG.', '/app/studio']
-  ];
   return `
-<section class="hero"><div class="wrap hero-in">
-<div><span class="badge">Plateforme tout-en-un pour professionnels</span>
-<h1>Tous les outils essentiels pour créer, développer et gérer votre activité au même endroit.</h1>
-<p class="lead">Préparez votre projet de site internet et organisez vos clients et documents dans un même espace.</p>
-<div class="cta-row"><a class="btn btn-primary btn-lg" href="/inscription">Commencer gratuitement</a><a class="btn btn-ghost btn-lg" href="/choisir">Comparer selon mon budget</a></div>
-<p class="note">Sans engagement. Paiement en ligne et abonnements payants non disponibles pour le moment.</p></div>
-<div class="hero-card"><h3>Aperçu de votre espace</h3><ul class="mini-list">
-<li>📁 Projets de site suivis étape par étape</li><li>👥 Clients, devis et factures</li><li>🤖 Crédits de texte et historique de consommation</li><li>📅 Rendez-vous et suivi des demandes</li></ul>
-<a class="btn btn-primary" href="/configurateur">Configurer mon site</a></div>
-</div></section>
-<section class="wrap" id="fonctionnalites"><h2>Les problèmes que nous résolvons</h2>
-<div class="grid-3">
-<div class="card"><h3>Site trop compliqué à créer</h3><p>Notre configurateur guidé vous aide à définir votre site en quelques minutes, sans code.</p></div>
-<div class="card"><h3>Multiplication des abonnements</h3><p>Centralisez vos outils de gestion au même endroit, avec une offre gratuite pour démarrer.</p></div>
-<div class="card"><h3>Gestion commerciale dispersée</h3><p>Clients, devis, factures et projets réunis dans un tableau de bord unique.</p></div>
-</div></section>
-<section class="wrap"><h2>Fonctionnalités principales</h2><div class="grid-3">
-${cards.map(c => `<div class="card"><div class="card-ico">${c[0]}</div><h3>${c[1]}</h3><p>${c[2]}</p><a class="btn btn-ghost" href="${c[3]}">Découvrir</a></div>`).join('')}
-</div></section>
-<section class="passport-band"><div class="wrap passport-hero"><div><span class="badge">Un projet plus clair dès le départ</span><h2>Votre passeport de projet</h2><p class="lead">Transformez vos réponses en un dossier utile : estimation expliquée, points à préparer et plan d’action adapté à votre activité.</p><p>Compte gratuit nécessaire : consultez et téléchargez votre passeport depuis votre espace, sans crédit ni service externe. L’estimation reste indicative et ne remplace pas un devis final.</p><a class="btn btn-primary btn-lg" href="/configurateur">Créer mon passeport gratuitement</a></div><div class="passport-demo" aria-label="Ce que contient le passeport"><div class="passport-demo-head"><span>VOTRE PASSEPORT</span><strong>Projet de site</strong><small>Construit à partir de vos réponses</small></div><div class="passport-demo-row"><span class="passport-icon">01</span><div><strong>Préparer</strong><small>Les informations à rassembler</small></div></div><div class="passport-demo-row"><span class="passport-icon">02</span><div><strong>Comprendre le prix</strong><small>Base, pages et options tarifées</small></div></div><div class="passport-demo-row"><span class="passport-icon">03</span><div><strong>Passer à l’action</strong><small>Étapes adaptées à votre objectif</small></div></div></div></div></section>
-<section class="band"><div class="wrap"><h2>Créez votre site en 6 étapes</h2>
-<ol class="steps"><li>Créez votre compte</li><li>Choisissez vos outils ou services</li><li>Configurez votre projet</li><li>Consultez les tarifs</li><li>Transmettez votre demande de devis</li><li>Suivez votre projet depuis votre espace</li></ol>
-<a class="btn btn-primary btn-lg" href="/configurateur">Configurer mon site</a></div></section>
-<section class="wrap" id="tarifs"><h2>Commencer gratuitement, préparer la suite</h2><p>Le compte gratuit est disponible. Les prix des abonnements ci-dessous sont envisagés : souscription et paiement indisponibles.</p>
-<div class="grid-4">${plans.map(p => `<div class="card price-card"><h3>${p.name}</h3><div class="price">${p.price}</div><p>${p.desc}</p><ul>${p.feats.map(f => `<li>✓ ${f}</li>`).join('')}</ul><a class="btn btn-primary" href="/inscription">Créer un compte</a></div>`).join('')}</div>
-<p class="note">Création de site sur mesure : Essentiel ${money(pricing.site_essentiel)} · Professionnel ${money(pricing.site_pro)} · Premium ${money(pricing.site_premium)} · E-commerce dès ${money(pricing.site_ecommerce)}. Estimations indicatives modifiables par l’administrateur ; options et frais à confirmer.</p></section>
-<section class="wrap"><h2>Questions fréquentes</h2>
-<details><summary>La plateforme est-elle vraiment gratuite au départ ?</summary><p>Oui. L’offre Gratuite (0 €) donne accès au tableau de bord, au configurateur et à 20 crédits de texte. Aucune carte bancaire n’est demandée à l’inscription.</p></details>
-<details><summary>Comment fonctionne le paiement ?</summary><p>Le paiement en ligne et la souscription ne sont pas disponibles. Les demandes de site sont enregistrées pour étude.</p></details>
-<details><summary>Les outils de texte sont-ils illimités ?</summary><p>Non. Chaque génération consomme des crédits, avec un solde et un historique visibles. Aucun crédit illimité n’est proposé.</p></details>
-<details><summary>Puis-je annuler mon abonnement ?</summary><p>La souscription et l’annulation automatisées ne sont pas encore disponibles.</p></details>
-</section>
-<section class="band"><div class="wrap center"><h2>Centralisez votre activité et développez votre présence en ligne.</h2><a class="btn btn-primary btn-lg" href="/inscription">Créer mon compte gratuitement</a></div></section>`;
+<section class="home-hero"><div class="wrap hero-layout">
+  <div class="hero-copy"><div class="eyebrow"><span class="status-dot"></span> L’ESPACE DE VOTRE ACTIVITÉ <span class="eyebrow-divider"></span> PLATEFORME PRO</div>
+    <h1>Les grandes idées<br>méritent <em>un espace.</em></h1>
+    <p class="hero-intro">Imaginez votre site. Organisez votre activité.<br>Avancez, à votre façon.</p>
+    <div class="cta-row"><a class="btn btn-primary btn-lg" href="/app">Découvrir la plateforme <span aria-hidden="true">↗</span></a><a class="btn btn-outline btn-lg" href="/configurateur">Créer mon projet <span aria-hidden="true">→</span></a></div>
+    <div class="hero-footnote"><span class="tiny-orbit">✳</span><span>UN POINT DE DÉPART, DES POSSIBILITÉS À EXPLORER</span></div>
+  </div>
+  <div class="hero-visual" aria-label="Illustration de l’espace de travail"><div class="visual-glow"></div><div class="visual-topline"><span>VOTRE ESPACE DE TRAVAIL</span><span>01 / 04</span></div>
+    <div class="workspace-illustration"><div class="workspace-top"><span class="workspace-mark">✳</span><span>VOTRE ESPACE</span><span class="workspace-dots">•••</span></div><div class="workspace-inner"><div class="workspace-side"><i></i><i></i><i></i><i></i></div><div class="workspace-main"><small>VUE D’ENSEMBLE</small><strong>Bonjour, créateur.</strong><p>Votre activité prend forme.</p><div class="workspace-stats"><span><small>PROJETS DE SITE</small><b>01</b></span><span><small>CLIENTS</small><b>03</b></span></div><div class="workspace-project"><span class="project-icon">◈</span><span><b>Mon projet de site</b><small>En préparation</small></span><span>↗</span></div></div></div></div>
+    <div class="visual-caption"><span>UN SEUL ESPACE.<br>TOUTE VOTRE VISION.</span><span>APERÇU ILLUSTRATIF ↗</span></div>
+  </div>
+</div><div class="wrap hero-bottom"><span>CONÇU POUR LES IDÉES QUI AVANCENT</span><a href="#decouvrir">FAIRE DÉFILER <span aria-hidden="true">↓</span></a></div></section>
+<section class="home-intro wrap" id="decouvrir"><div class="section-index">01 / L’ESSENTIEL</div><div><h2>Moins de dispersion.<br><em>Plus de possibilités.</em></h2><p>Un espace pour donner forme à vos idées et garder l’essentiel à portée de main.</p></div><span class="intro-symbol" aria-hidden="true">✳</span></section>
+<section class="feature-editorial wrap"><div class="feature-copy"><span class="section-index">02 / CRÉATION DE SITE</span><h2>Votre vision.<br><em>Votre point de départ.</em></h2><p>Du premier choix à la demande de devis, construisez votre projet à votre rythme.</p><a class="text-link" href="/configurateur">Explorer le configurateur <span>↗</span></a><div class="feature-meta"><span>12 ÉTAPES GUIDÉES</span><span>ESTIMATION DÉTAILLÉE</span></div></div><div class="site-composition"><div class="site-browser"><div class="browser-bar"><span>● ● ●</span><span>VOTRE PROJET / CONFIGURATEUR</span><span>↗</span></div><img class="site-browser-image" src="/apercu-configurateur.png" alt="Aperçu du configurateur : choix de l’objectif du site" loading="lazy"><small class="capture-caption">CAPTURE DU CONFIGURATEUR · EXEMPLE DE PROJET</small></div><div class="floating-note"><span>VOTRE PASSEPORT</span><strong>Une idée plus claire<br>de votre projet.</strong><span>01 — 03 &nbsp; ↗</span></div></div></section>
+<section class="tools-strip"><div class="wrap tools-grid"><div><span class="section-index">03 / OUTILS DE TEXTE</span><h2>Des mots pour<br><em>aller plus loin.</em></h2><p>Descriptions, idées et réponses : des modèles de texte locaux pour vous aider à démarrer.</p><a class="text-link" href="/outils">Découvrir les outils <span>↗</span></a><p class="fine-print">Sans IA externe : les textes sont générés à partir de modèles.</p></div><div class="text-composition"><span class="text-spark">✳</span><div class="text-card"><div class="browser-bar"><span>OUTILS DE TEXTE</span><span>✦</span></div><small>UN PREMIER BROUILLON</small><p>« Présentez votre activité avec des mots qui vous ressemblent. »</p><div class="text-lines"><i></i><i></i><i></i></div><span class="text-tag">MODÈLES LOCAUX &nbsp; ↗</span></div></div></div></section>
+<section class="management wrap"><div class="management-heading"><span class="section-index">04 / AU QUOTIDIEN</span><h2>Tout ce qui compte,<br><em>au même endroit.</em></h2><p>Clients, projets, documents : retrouvez les outils essentiels dans votre espace.</p><a class="text-link" href="/app">Visiter mon espace <span>↗</span></a></div><div class="management-visual"><div class="management-title"><span>VOTRE ACTIVITÉ</span><span>VUE D’ENSEMBLE ↗</span></div><div class="management-row"><span class="management-number">01</span><strong>Projets & tâches</strong><span>↗</span></div><div class="management-row"><span class="management-number">02</span><strong>Clients & suivi</strong><span>↗</span></div><div class="management-row"><span class="management-number">03</span><strong>Documents & devis</strong><span>↗</span></div><small>APERÇU ILLUSTRATIF · FONCTIONS EN COURS DE DÉVELOPPEMENT</small></div></section>
+<section class="home-final wrap"><div class="final-content"><span class="section-index">VOTRE PROCHAINE ÉTAPE</span><h2>À vous de<br><em>créer la suite.</em></h2><p>Une idée suffit pour commencer.</p><div class="cta-row"><a class="btn btn-primary btn-lg" href="/app">Découvrir la plateforme <span>↗</span></a><a class="btn btn-outline btn-lg" href="/configurateur">Créer mon projet <span>→</span></a></div></div><span class="final-orbit" aria-hidden="true">✳</span></section>
+<section class="wrap home-disclaimer"><p>Votre passeport de projet rassemble vos réponses et une estimation indicative. Paiements réels, publication de sites et abonnements payants ne sont pas disponibles.</p><a href="/tarifs">Voir les tarifs et disponibilités ↗</a></section>`;
 }
 
 function featuresPage() {

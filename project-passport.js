@@ -76,4 +76,4 @@ function estimateForProject(project, pricing) {
   if (saved && saved.version === 1 && Array.isArray(saved.items) && Number.isFinite(saved.total)) return {estimate: saved, source: 'Estimation enregistrée lors de la demande'};
   return {estimate: {items:[], total:Number(project.price) || 0}, source: 'Estimation enregistrée ; détail non disponible pour cette ancienne demande'};
 }
-module.exports = {estimate, estimateForProject, plan};
+module.exports = {estimate, estimateForProject, plan, BASES, OPTIONS};

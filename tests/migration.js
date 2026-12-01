@@ -26,7 +26,7 @@ try {
   const oldClient=db.prepare('SELECT * FROM clients WHERE id = 7').get();
   assert.equal(oldClient.name,'Contact historique');assert.equal(oldClient.next_action,'');assert.equal(oldClient.followup_date,'');
   const oldProject=db.prepare('SELECT * FROM projects WHERE id = 17').get();
-  assert.equal(oldProject.name,'Ancien projet');assert.equal(oldProject.price,123);assert.equal(oldProject.price_snapshot,'');
+  assert.equal(oldProject.name,'Ancien projet');assert.equal(oldProject.price,123);assert.equal(oldProject.price_snapshot,'');assert.equal(oldProject.wizard_step,1);
   const section=db.prepare('SELECT * FROM site_sections WHERE id = 1').get();
   assert.equal(section.title,'Ancienne section');assert.equal(section.font,'sans');assert.equal(section.spacing,24);
   assert.ok(db.prepare('PRAGMA table_info(reservations)').all().some(c=>c.name==='duration'));

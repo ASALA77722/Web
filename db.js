@@ -4,6 +4,11 @@ const path = require('path');
 const fs = require('fs');
 
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data.db');
+// Créer une nouvelle base privée, sans modifier les permissions d'une base existante.
+if (DB_PATH !== ':memory:') {
+  try { const fd = fs.openSync(DB_PATH, 'wx', 0o600); fs.closeSync(fd); }
+  catch (err) { if (err.code !== 'EEXIST') throw err; }
+}
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
 
@@ -229,6 +234,7 @@ for (const column of ['next_action', 'followup_date']) {
 // Instantané des tarifs : ne pas modifier l'estimation d'une demande déjà transmise.
 const projectColumns = new Set(db.prepare('PRAGMA table_info(projects)').all().map(c => c.name));
 if (!projectColumns.has('price_snapshot')) db.exec("ALTER TABLE projects ADD COLUMN price_snapshot TEXT NOT NULL DEFAULT ''");
+if (!projectColumns.has('wizard_step')) db.exec('ALTER TABLE projects ADD COLUMN wizard_step INTEGER NOT NULL DEFAULT 1');
 
 // Ajouts de l'éditeur : migration additive pour les sections existantes.
 const sectionColumns = new Set(db.prepare('PRAGMA table_info(site_sections)').all().map(c => c.name));

@@ -6,6 +6,9 @@ const net=require('node:net');const http=require('node:http');const {spawn,spawn
     for(const base of ['http://example.test','https://example.test/path','https://user:pass@example.test','not-a-url']) {
       const r=spawnSync(process.execPath,['server.js'],{env:{...baseEnv,BASE_URL:base},timeout:5000});assert.equal(r.status,1,base);
     }
+    for(const dbPath of ['', 'relative.db', ':memory:']) {
+      const r=spawnSync(process.execPath,['server.js'],{env:{...baseEnv,BASE_URL:'https://example.test',DB_PATH:dbPath,DEMO_EPHEMERAL:'false'},timeout:5000});assert.equal(r.status,1,'DB_PATH '+dbPath);
+    }
     const probe=net.createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
     server=spawn(process.execPath,['server.js'],{env:{...baseEnv,PORT:String(port),BASE_URL:'https://example.test'},stdio:['ignore','pipe','pipe']});
     let errors='';server.stderr.on('data',x=>errors+=x);

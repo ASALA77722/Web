@@ -1,6 +1,8 @@
 // Plateforme SaaS tout-en-un — serveur Express + SQLite
 // Démo Render uniquement : l’hébergeur fournit l’origine publique après création du service.
 if (!process.env.BASE_URL && process.env.RENDER === 'true' && process.env.DEMO_EPHEMERAL === 'true') process.env.BASE_URL = process.env.RENDER_EXTERNAL_URL;
+// Une production hors démo doit choisir explicitement un emplacement de base ; sa persistance doit être vérifiée auprès de l'hébergeur.
+if (process.env.NODE_ENV === 'production' && process.env.DEMO_EPHEMERAL !== 'true' && (!process.env.DB_PATH || !require('node:path').isAbsolute(process.env.DB_PATH))) throw new Error('Production : DB_PATH absolu sur un stockage persistant requis.');
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
@@ -107,7 +109,7 @@ function appPage(req, res, title, body, opts = {}) {
   const u = req.user;
   const links = [['/app', 'Vue d’ensemble'], ['/app/projets', 'Mes projets de site'], ['/app/gestion-projets', 'Projets & tâches'], ['/app/clients', 'Clients'], ['/app/devis', 'Devis'], ['/app/factures', 'Factures'], ['/app/reservations', 'Réservations'], ['/app/boutique', 'Boutique'], ['/app/outils', 'Outils de texte'], ['/app/studio', 'Studio graphique'], ['/app/documents', 'Documents'], ['/app/abonnement', 'Abonnement'], ['/app/commandes', 'Commandes'], ['/app/support', 'Assistance'], ['/app/parametres', 'Paramètres']];
   const adminLink = u.role === 'admin' ? '<a href="/admin">⚙ Administration</a>' : '';
-  const body2 = `<div class="app-shell"><aside class="app-side"><strong>Mon espace</strong><p class="muted">${L.esc(u.name || u.email)} · ${L.esc(u.plan)}</p><p class="muted">Crédits de texte : <strong>${u.credits}</strong></p>${links.map(l => `<a href="${l[0]}">${l[1]}</a>`).join('')}${adminLink}${u.is_guest ? '<p class="muted">Espace invité temporaire</p>' : '<form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>'}</aside><div class="app-main">${body}</div></div>`;
+  const body2 = `<div class="app-shell"><aside class="app-side"><strong>Mon espace</strong><p class="muted">${L.esc(u.name || u.email)} · ${L.esc(u.plan)}</p><p class="muted">Crédits de texte : <strong>${u.credits}</strong></p><details class="app-menu" id="appMenu" open><summary>Navigation de l’espace</summary><div class="app-menu-links">${links.map(l => `<a ${req.path === l[0] ? 'aria-current="page"' : ''} href="${l[0]}">${l[1]}</a>`).join('')}${adminLink}${u.is_guest ? '<p class="muted">Espace invité temporaire</p>' : '<form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>'}</div></details></aside><div class="app-main">${body}</div></div>`;
   page(req, res, title, body2, opts);
 }
 function audit(userId, action) { db.prepare('INSERT INTO audit_events (user_id,action) VALUES (?,?)').run(userId,action); }
@@ -136,13 +138,29 @@ app.get('/choisir', (req, res) => {
 });
 app.get('/tarifs', (req, res) => {
   const p = getPricing();
-  const plans = [['Gratuit', '0 €', 'Découverte'], ['Starter', L.money(p.plan_starter) + '/mois', 'Indépendants'], ['Pro', L.money(p.plan_pro) + '/mois', 'Professionnels'], ['Business', L.money(p.plan_business) + '/mois', 'Petites entreprises'], ['Entreprise', 'Sur devis', 'Besoins spécifiques']];
-  const sites = [['Site essentiel (1 page)', p.site_essentiel], ['Site professionnel (jusqu’à 5 pages)', p.site_pro], ['Site premium (jusqu’à 10 pages)', p.site_premium], ['Site e-commerce', p.site_ecommerce], ['Page supplémentaire', p.page_supplementaire], ['Rédaction d’une page', p.redaction_page], ['Refonte graphique', p.refonte]];
-  const maint = [['Maintenance essentielle', p.maint_essentielle], ['Maintenance professionnelle', p.maint_pro], ['Maintenance premium', p.maint_premium]];
-  const packs = [['100 crédits', p.credits_100], ['300 crédits', p.credits_300], ['1 000 crédits', p.credits_1000]];
-  const options = [['Boutique',p.option_boutique],['Paiement en ligne',p.option_paiement],['Réservation',p.option_reservation],['Espace client',p.option_espace_client],['Multilingue',p.option_multilingue],['Chat',p.option_chat]];
-  const sec = (t, rows) => `<h2>${t}</h2><div class="grid-3">${rows.map(r => `<div class="card"><h3>${L.esc(r[0])}</h3><div class="price">${L.esc(r[1])}</div></div>`).join('')}</div>`;
-  page(req, res, 'Tarifs', `<section class="wrap"><h1>Tarifs et disponibilité</h1><p class="lead">Commencez gratuitement, puis comparez les estimations de base selon votre budget.</p><p>Les montants ci-dessous sont des hypothèses administrables, pas des offres achetables. Les abonnements, la maintenance et les packs de crédits sont indisponibles. Une demande de site n’engage aucun paiement.</p><a class="btn btn-primary" href="/choisir">Comparer selon mon budget</a><h2>Ce que vous pouvez utiliser aujourd’hui</h2><div class="grid-3"><div class="card"><h3>Compte gratuit · 0 €</h3><p>Contacts et suivis manuels, projets, brouillons de documents, réservations et catalogue interne. Les outils de texte incluent 20 crédits initiaux.</p><a class="btn btn-primary" href="/inscription">Créer un compte gratuit</a></div><div class="card"><h3>Projet de site · demande gratuite</h3><p>Configurateur et passeport avec estimation. Réalisation, périmètre et prix à discuter ; pas de publication automatique.</p><a class="btn" href="/configurateur">Préparer mon projet</a></div><div class="card"><h3>Autres services</h3><p>Pas de paiement réel, abonnement payant, achat de crédits ou maintenance disponible. Les prix ci-dessous servent uniquement d’hypothèses.</p></div></div>${sec('Abonnements envisagés — non souscriptibles', plans)}${sec('Création de site — estimations indicatives', sites.map(([n,v]) => [n,L.money(v)]))}<p>Pages et options tarifées s’ajoutent à la base. TVA, domaine, hébergement et frais tiers à confirmer ; aucun devis final n’est établi automatiquement.</p>${sec('Options de site — estimations supplémentaires', options.map(([n,v]) => [n,L.money(v)]))}${sec('Maintenance mensuelle — indisponible', maint.map(([n,v]) => [n,L.money(v) + '/mois']))}${sec('Crédits pour modèles de texte — achat indisponible', packs.map(([n,v]) => [n,L.money(v)]))}<p class="note">Paiement en ligne : non intégré. Les offres payantes sont des hypothèses, souscription indisponible.</p></section>`);
+  const card = (name, price, desc, highlights, detail, href) => `<article class="offer-card"><div class="offer-top"><span class="offer-dot">✳</span><span>ESTIMATION INDICATIVE</span></div><h3>${L.esc(name)}</h3><p class="offer-desc">${L.esc(desc)}</p><div class="offer-price">${L.esc(price)}</div><ul>${highlights.map(x=>`<li>${L.esc(x)}</li>`).join('')}</ul><details class="offer-detail"><summary>Découvrir les détails <span>↗</span></summary><p>${L.esc(detail)}</p><a class="text-link" href="${href}">En savoir plus ↗</a></details></article>`;
+  const section = (id, number, title, intro, cards) => `<section class="pricing-section" id="${id}"><div class="pricing-section-heading"><div><span class="section-index">${number} / TARIFS</span><h2>${title}</h2></div><p>${intro}</p></div><div class="offer-grid">${cards.join('')}</div></section>`;
+  const sites = [
+    card('Essentiel',L.money(p.site_essentiel),'Pour une présence simple.',['Base de 1 page','Estimation personnalisable'],'Pages et options tarifées ajoutées à la base. TVA, domaine, hébergement et périmètre à confirmer.','/configurateur'),
+    card('Professionnel',L.money(p.site_pro),'Pour présenter votre activité.',['Base de 5 pages','Estimation personnalisable'],'Portfolio et site de réservation utilisent aussi cette base. Les options sont ajoutées ; leur inclusion est à confirmer.','/configurateur'),
+    card('Premium',L.money(p.site_premium),'Pour un projet sur mesure.',['Base indicative de 10 pages','Périmètre à définir'],'Le montant affiché est une base indicative, pas un devis final pour un projet sur mesure.','/configurateur'),
+    card('E-commerce',L.money(p.site_ecommerce),'Pour préparer une boutique.',['Base de 5 pages','Fonctionnalités à définir'],'Boutique et paiement en ligne sont des options tarifées ajoutées à la base. Publication et paiement réels non intégrés.','/configurateur')];
+  const plans = [
+    card('Gratuit','0 €','Pour découvrir l’espace.',['Configurateur de site','20 crédits de texte initiaux'],'Fonctions en cours de développement. Aucune carte bancaire demandée.','/inscription'),
+    ...[['Starter',p.plan_starter],['Pro',p.plan_pro],['Business',p.plan_business]].map(([name,price])=>card(name,L.money(price)+' / mois','Une offre envisagée.',['Prix indicatif','Souscription indisponible'],'Les quotas et conditions restent à définir. Aucun abonnement payant ne peut être souscrit actuellement.','/app/abonnement')),
+    card('Entreprise','Sur devis','Pour les besoins spécifiques.',['Périmètre à définir','Souscription indisponible'],'Offre non disponible actuellement ; les conditions restent à définir.','/contact')];
+  const maint = [['Essentielle',p.maint_essentielle],['Professionnelle',p.maint_pro],['Premium',p.maint_premium]].map(([name,v])=>card(name,L.money(v)+' / mois','Une maintenance envisagée.',['Prix indicatif','Service indisponible'],'Le périmètre, les délais et les conditions restent à définir. Aucun achat possible actuellement.','/contact'));
+  const credits = [['100 crédits',p.credits_100],['300 crédits',p.credits_300],['1 000 crédits',p.credits_1000]].map(([name,v])=>card(name,L.money(v),'Pour les modèles de texte.',['Prix indicatif','Achat indisponible'],'Crédits pour des modèles déterministes locaux, sans IA externe. Les packs ne sont pas achetables.','/outils'));
+  const other = [['Page supplémentaire',p.page_supplementaire,'Au-delà des pages incluses dans la base.'],['Rédaction d’une page',p.redaction_page,'Prestation à confirmer.'],['Refonte graphique',p.refonte,'Prestation à confirmer.'],['Boutique',p.option_boutique,'Supplément au prix de base.'],['Paiement en ligne',p.option_paiement,'Supplément au prix de base.'],['Réservation',p.option_reservation,'Supplément au prix de base.'],['Espace client',p.option_espace_client,'Supplément au prix de base.'],['Multilingue',p.option_multilingue,'Supplément au prix de base.'],['Chat',p.option_chat,'Supplément au prix de base.']].map(([name,v,desc])=>card(name,L.money(v),desc,['Montant indicatif','Périmètre à confirmer'],'Les options tarifées du configurateur s’ajoutent à la base ; rédaction et refonte ne sont pas calculées automatiquement.','/configurateur'));
+  page(req,res,'Tarifs',`<div class="pricing-page wrap"><div class="pricing-hero"><span class="section-index">UNE VISION CLAIRE / TARIFS</span><h1>À chaque idée,<br><em>son point de départ.</em></h1><p>Des repères pour imaginer votre projet. Chaque estimation reste à confirmer.</p><div class="cta-row"><a class="btn btn-primary" href="/configurateur">Créer mon projet ↗</a><a class="btn btn-outline" href="/choisir">Comparer selon mon budget →</a></div></div>
+  <div class="pricing-notice"><span>✳</span><p>Les prix sont indicatifs et administrables, pas des offres achetables. Abonnements, maintenance et achat de crédits sont indisponibles ; une demande de site n’engage aucun paiement.</p></div>
+  <nav class="pricing-nav" aria-label="Catégories de tarifs"><a href="#sites">Création de sites</a><a href="#abonnements">Abonnements</a><a href="#maintenance">Maintenance</a><a href="#credits">Crédits de texte</a><a href="#services">Services complémentaires</a></nav>
+  ${section('sites','01','Création de sites','Une base qui évolue avec vos choix.',sites)}<p class="pricing-footnote">Pages et options tarifées s’ajoutent au prix de base. TVA, frais de domaine et d’hébergement externes à confirmer.</p>
+  ${section('abonnements','02','Abonnements','Des offres envisagées, sans souscription actuellement.',plans)}
+  ${section('maintenance','03','Maintenance','Prestations mensuelles envisagées, non disponibles.',maint)}
+  ${section('credits','04','Crédits de texte','Modèles de texte locaux, sans intelligence artificielle externe ; achat indisponible.',credits)}
+  ${section('services','05','Options de site & services complémentaires','Des repères pour composer votre projet.',other)}
+  <div class="pricing-ending"><h2>Une idée en tête ?</h2><p>Commençons par la définir ensemble.</p><a class="btn btn-primary" href="/configurateur">Créer mon projet ↗</a></div></div>`);
 });
 app.get('/solutions', (req, res) => page(req, res, 'Solutions', `<section class="wrap"><h1>Solutions par secteur</h1><div class="grid-3">${L.SECTORS.map(s => `<div class="card"><h3>${s}</h3><p>Création de site internet pour ${s.toLowerCase()} : pages essentielles, formulaire de contact et structure SEO.</p><a class="btn btn-ghost" href="/solutions/${encodeURIComponent(s)}">Découvrir</a></div>`).join('')}</div></section>`));
 app.get('/solutions/:secteur', (req, res) => {
@@ -267,51 +285,87 @@ const CFG_STEPS = ['Activité', 'Objectif', 'Type de site', 'Pages', 'Identité 
 function cfgForm(step, proj, pricing) {
   const P = proj || {};
   const pages = JSON.parse(P.pages || '[]'), feats = JSON.parse(P.features || '[]');
-  const checks = (list, sel, name) => list.map(x => `<label class="check"><input type="checkbox" name="${name}" value="${L.esc(x)}" ${sel.includes(x) ? 'checked' : ''}> ${L.esc(x)}</label>`).join('');
-  const radios = (list, sel, name) => list.map(x => `<label class="check"><input type="radio" name="${name}" value="${L.esc(x)}" ${sel === x ? 'checked' : ''}> ${L.esc(x)}</label>`).join('');
+  const optionText = x => { const option = Passport.OPTIONS.find(o => o[0] === x); return option ? '+ ' + L.money(pricing[option[1]]) : 'Sur devis · non chiffré'; };
+  const checks = (list, sel, name) => `<div class="choice-grid">${list.map(x => `<label class="choice-card"><input type="checkbox" name="${name}" value="${L.esc(x)}" ${sel.includes(x) ? 'checked' : ''}><span>${L.esc(x)}</span>${name === 'features' ? `<small data-feature-price="${L.esc(x)}">${L.esc(optionText(x))}</small>` : ''}</label>`).join('')}</div>`;
+  const radios = (list, sel, name) => `<div class="choice-grid">${list.map(x => `<label class="choice-card"><input type="radio" name="${name}" value="${L.esc(x)}" ${sel === x ? 'checked' : ''}><span>${L.esc(x)}</span>${name === 'site_type' ? `<small data-type-price="${L.esc(x)}">Base indicative ${L.money(Passport.estimate({site_type:x},pricing).total)} · ${Passport.BASES[x][2]} page(s) incluse(s)${x === 'Site sur mesure' ? ' · complément sur devis' : ''}</small>` : ''}</label>`).join('')}</div>`;
   const idn = JSON.parse(P.identity || '{}'), cont = JSON.parse(P.content || '{}'), seo = JSON.parse(P.seo || '{}'), dom = JSON.parse(P.domain || '{}');
   switch (step) {
     case 1: return `<h2>Étape 1 — Votre activité</h2>${radios(L.SECTORS, P.sector, 'sector')}`;
     case 2: return `<h2>Étape 2 — Objectif du site</h2>${radios(L.OBJECTIVES, P.objective, 'objective')}`;
     case 3: return `<h2>Étape 3 — Type de site</h2>${radios(L.SITE_TYPES, P.site_type, 'site_type')}`;
-    case 4: return `<h2>Étape 4 — Pages souhaitées</h2>${checks(L.PAGE_CHOICES, pages, 'pages')}<label>Pages personnalisées (une par ligne, maximum 10)<textarea name="custom_page" maxlength="1000" placeholder="Ex : Tarifs spécifiques">${L.esc(pages.filter(x => !L.PAGE_CHOICES.includes(x)).join('\n'))}</textarea></label>`;
-    case 5: return `<h2>Étape 5 — Identité visuelle</h2><label>Couleur principale<input type="color" name="color_main" value="${L.esc(idn.color_main || '#2563eb')}"></label><label>Couleur secondaire<input type="color" name="color_second" value="${L.esc(idn.color_second || '#f59e0b')}"></label><label>Typographie<select name="font"><option ${idn.font === 'Sans-serif' ? 'selected' : ''}>Sans-serif</option><option ${idn.font === 'Serif' ? 'selected' : ''}>Serif</option><option ${idn.font === 'Moderne' ? 'selected' : ''}>Moderne</option></select></label><label>Style général<select name="style"><option ${idn.style === 'Moderne' ? 'selected' : ''}>Moderne</option><option ${idn.style === 'Classique' ? 'selected' : ''}>Classique</option><option ${idn.style === 'Élégant' ? 'selected' : ''}>Élégant</option><option ${idn.style === 'Minimal' ? 'selected' : ''}>Minimal</option></select></label><label>Forme des boutons<select name="btn_shape"><option ${idn.btn_shape === 'Arrondis' ? 'selected' : ''}>Arrondis</option><option ${idn.btn_shape === 'Rectangulaires' ? 'selected' : ''}>Rectangulaires</option></select></label>`;
-    case 6: return `<h2>Étape 6 — Direction graphique</h2><p>Exemples de styles indicatifs : aucun modèle prêt à publier.</p><div class="grid-3">${L.TEMPLATES.map(t => `<label class="card check-card"><input type="radio" name="template" value="${t.id}" ${P.template === t.id ? 'checked' : ''}><strong>${t.name}</strong><p>${t.desc}</p></label>`).join('')}</div>`;
-    case 7: return `<h2>Étape 7 — Fonctionnalités</h2>${checks(L.FEATURE_CHOICES, feats, 'features')}`;
-    case 8: return `<h2>Étape 8 — Contenu</h2><p>Possédez-vous déjà ces éléments ?</p>${['logo', 'textes', 'photos', 'coordonnées', 'couleurs', 'infos commerciales'].map(x => `<label class="check"><input type="checkbox" name="have_${x}" ${cont[x] ? 'checked' : ''}> ${x}</label>`).join('')}<p class="muted">Si non, la rédaction peut être ajoutée en option (${L.money(pricing.redaction_page)} / page).</p>`;
+    case 4: return `<h2>Étape 4 — Pages souhaitées</h2><p class="muted">${P.site_type && Passport.BASES[P.site_type] ? `${Passport.BASES[P.site_type][2]} page(s) incluse(s) dans la base ${L.esc(P.site_type)}.` : 'Choisissez un type de site pour connaître le nombre de pages incluses.'} Au-delà : <span data-page-price>${L.money(pricing.page_supplementaire)}</span> par page supplémentaire.</p>${checks(L.PAGE_CHOICES, pages, 'pages')}<label>Pages personnalisées (une par ligne, maximum 10)<textarea name="custom_page" maxlength="1000" placeholder="Ex : Tarifs spécifiques">${L.esc(pages.filter(x => !L.PAGE_CHOICES.includes(x)).join('\n'))}</textarea></label>`;
+    case 5: return `<h2>Étape 5 — Identité visuelle</h2><p class="muted">Aucun supplément calculé pour ces choix. Périmètre à confirmer au devis.</p><label>Couleur principale<input type="color" name="color_main" value="${L.esc(idn.color_main || '#2563eb')}"></label><label>Couleur secondaire<input type="color" name="color_second" value="${L.esc(idn.color_second || '#f59e0b')}"></label><label>Typographie<select name="font"><option ${idn.font === 'Sans-serif' ? 'selected' : ''}>Sans-serif</option><option ${idn.font === 'Serif' ? 'selected' : ''}>Serif</option><option ${idn.font === 'Moderne' ? 'selected' : ''}>Moderne</option></select></label><label>Style général<select name="style"><option ${idn.style === 'Moderne' ? 'selected' : ''}>Moderne</option><option ${idn.style === 'Classique' ? 'selected' : ''}>Classique</option><option ${idn.style === 'Élégant' ? 'selected' : ''}>Élégant</option><option ${idn.style === 'Minimal' ? 'selected' : ''}>Minimal</option></select></label><label>Forme des boutons<select name="btn_shape"><option ${idn.btn_shape === 'Arrondis' ? 'selected' : ''}>Arrondis</option><option ${idn.btn_shape === 'Rectangulaires' ? 'selected' : ''}>Rectangulaires</option></select></label>`;
+    case 6: return `<h2>Étape 6 — Direction graphique</h2><p>Directions indicatives, sans supplément calculé : aucun modèle prêt à publier. Périmètre à confirmer au devis.</p><div class="grid-3">${L.TEMPLATES.map(t => `<label class="card check-card"><input type="radio" name="template" value="${t.id}" ${P.template === t.id ? 'checked' : ''}><strong>${t.name}</strong><p>${t.desc}</p></label>`).join('')}</div>`;
+    case 7: return `<h2>Étape 7 — Fonctionnalités</h2><p class="muted">Chaque option tarifée s’ajoute à la base, y compris pour un site e-commerce. Les autres fonctionnalités sont à chiffrer sur devis.</p>${checks(L.FEATURE_CHOICES, feats, 'features')}`;
+    case 8: return `<h2>Étape 8 — Contenu</h2><p>Possédez-vous déjà ces éléments ?</p>${['logo', 'textes', 'photos', 'coordonnées', 'couleurs', 'infos commerciales'].map(x => `<label class="check"><input type="checkbox" name="have_${x}" ${cont[x] ? 'checked' : ''}> ${x}</label>`).join('')}<p class="muted">Si non, rédaction indicative : ${L.money(pricing.redaction_page)} / page, à confirmer sur devis et non incluse dans le total automatique.</p>`;
     case 9: return `<h2>Étape 9 — Référencement</h2><label>Titre SEO<input name="seo_title" value="${L.esc(seo.title || '')}" placeholder="Ex : Restaurant à Paris — Cuisine maison"></label><label>Description SEO<input name="seo_desc" value="${L.esc(seo.desc || '')}"></label><label>Localisation<input name="seo_local" value="${L.esc(seo.local || '')}"></label>`;
     case 10: return `<h2>Étape 10 — Domaine & hébergement</h2><p class="muted">Aucun domaine gratuit ni hébergement permanent gratuit n’est promis. Choisissez une option :</p><label class="check"><input type="radio" name="hosting" value="Je possède déjà un domaine" ${dom.hosting === 'Je possède déjà un domaine' ? 'checked' : ''}> Je possède déjà un domaine</label><label class="check"><input type="radio" name="hosting" value="Achat d’un domaine à prévoir" ${dom.hosting === 'Achat d’un domaine à prévoir' ? 'checked' : ''}> Achat d’un domaine à prévoir (coût annuel selon extension)</label><label class="check"><input type="radio" name="hosting" value="Hébergement à prévoir" ${dom.hosting === 'Hébergement à prévoir' ? 'checked' : ''}> Hébergement à prévoir (forfait mensuel selon prestataire)</label>`;
     case 11: {
       const breakdown = Passport.estimate(P, pricing);
       const price = breakdown.total;
-      return `<h2>Étape 11 — Récapitulatif</h2><ul class="mini-list"><li>Activité : ${L.esc(P.sector || '—')}</li><li>Objectif : ${L.esc(P.objective || '—')}</li><li>Type : ${L.esc(P.site_type || '—')}</li><li>Pages : ${pages.map(L.esc).join(', ') || '—'}</li><li>Modèle : ${L.esc(P.template || '—')}</li><li>Fonctionnalités : ${feats.map(L.esc).join(', ') || '—'}</li><li>Identité : ${L.esc(JSON.stringify(idn))}</li><li>Éléments disponibles : ${L.esc(Object.entries(cont).filter(([k,v]) => v).map(([k]) => k).join(', ') || '—')}</li><li>SEO : ${L.esc(JSON.stringify(seo))}</li><li>Domaine et hébergement : ${L.esc(dom.hosting || '—')}</li></ul><h3>Comment est calculée l’estimation</h3><ul class="mini-list">${breakdown.items.map(x => `<li>${L.esc(x.label)} · ${x.quantity} × ${L.money(x.unit)} = ${L.money(x.total)}</li>`).join('')}</ul><p class="price">Prix estimé : ${L.money(price)}</p><p class="muted">Estimation indicative, pas un devis final : TVA, domaine, hébergement, frais de tiers et périmètre à confirmer. Chaque option tarifée est ajoutée au prix de base ; vérifiez les inclusions avec le prestataire. Les options non tarifées automatiquement peuvent nécessiter un devis complémentaire.</p>${P.id ? `<a class="btn btn-ghost" href="/app/projets/${P.id}/passeport">Voir mon passeport de projet</a>` : ''}`;
+      return `<h2>Étape 11 — Récapitulatif</h2><ul class="mini-list"><li>Activité : ${L.esc(P.sector || '—')}</li><li>Objectif : ${L.esc(P.objective || '—')}</li><li>Type : ${L.esc(P.site_type || '—')}</li><li>Pages (${pages.length}) : ${pages.map(L.esc).join(', ') || '—'}</li><li>Modèle : ${L.esc(P.template || '—')}</li><li>Fonctionnalités : ${feats.map(L.esc).join(', ') || '—'}</li><li>Identité : ${L.esc(JSON.stringify(idn))}</li><li>Éléments disponibles : ${L.esc(Object.entries(cont).filter(([k,v]) => v).map(([k]) => k).join(', ') || '—')}</li><li>SEO : ${L.esc(JSON.stringify(seo))}</li><li>Domaine et hébergement : ${L.esc(dom.hosting || '—')}</li></ul><h3>Comment est calculée l’estimation</h3><ul class="mini-list">${breakdown.items.map(x => `<li>${L.esc(x.label)} · ${x.quantity} × ${L.money(x.unit)} = ${L.money(x.total)}</li>`).join('')}</ul><p class="price">Prix estimé : ${L.money(price)}</p><p class="muted">Estimation indicative, pas un devis final : Frais externes de domaine et hébergement : à confirmer auprès des fournisseurs, non inclus. TVA, autres frais de tiers et périmètre à confirmer. Chaque option tarifée est ajoutée au prix de base ; vérifiez les inclusions avec le prestataire. Les options non tarifées automatiquement peuvent nécessiter un devis complémentaire.</p>${P.id ? `<a class="btn btn-ghost" href="/app/projets/${P.id}/passeport">Voir mon passeport de projet</a>` : ''}`;
     }
     case 12: return `<h2>Étape 12 — Demande de devis</h2><label>Nom du projet<input name="name" value="${L.esc(P.name || '')}" required></label><p class="muted">Votre demande est enregistrée dans votre espace et visible par l’administrateur. Aucun email ni paiement automatique.</p>`;
   }
   return '';
 }
+// Prévisualisation sans écriture : le calcul utilise les mêmes règles et tarifs serveur que la demande.
+app.post('/configurateur/estimation', requireAuth, (req, res) => {
+  const b = req.body;
+  if (typeof b.project !== 'string' || !/^[1-9]\d{0,14}$/.test(b.project)) return res.status(400).json({error:'Projet invalide'});
+  const p = db.prepare('SELECT * FROM projects WHERE id=? AND user_id=?').get(b.project,req.user.id);
+  if (!p) return res.status(404).json({error:'Projet introuvable'});
+  if (p.status !== 'brouillon') return res.status(409).json({error:'Demande déjà transmise'});
+  const step=Number(b.step), list = v => v === undefined ? [] : Array.isArray(v) ? v : [v];
+  if (!Number.isInteger(step) || step < 3 || step > 12) return res.status(400).json({error:'Étape invalide'});
+  if (step === 3) {
+    if (b.site_type && !L.SITE_TYPES.includes(b.site_type)) return res.status(400).json({error:'Type invalide'});
+    p.site_type = b.site_type || '';
+  }
+  if (step === 4) {
+    const pages=list(b.pages), custom=b.custom_page || '';
+    if (pages.length>L.PAGE_CHOICES.length || pages.some(x=>typeof x!=='string'||!L.PAGE_CHOICES.includes(x)) || typeof custom!=='string' || custom.length>1000 || custom.split('\n').filter(x=>x.trim()).length>10 || custom.split('\n').some(x=>x.trim().length>100)) return res.status(400).json({error:'Pages invalides'});
+    p.pages=JSON.stringify([...new Set([...pages,...custom.split('\n').map(x=>x.trim()).filter(Boolean)])]);
+  }
+  if (step === 7) {
+    const features=list(b.features);
+    if(features.length>L.FEATURE_CHOICES.length || features.some(x=>typeof x!=='string'||!L.FEATURE_CHOICES.includes(x))) return res.status(400).json({error:'Options invalides'});
+    p.features=JSON.stringify([...new Set(features)]);
+  }
+  if (!p.site_type) return res.json({ready:false});
+  const pricing=getPricing(), estimate=Passport.estimate(p,pricing), features=JSON.parse(p.features || '[]');
+  const typePrices=Object.fromEntries(L.SITE_TYPES.map(x=>[x,`Base indicative ${L.money(Passport.estimate({site_type:x},pricing).total)} · ${Passport.BASES[x][2]} page(s) incluse(s)${x === 'Site sur mesure' ? ' · complément sur devis' : ''}`]));
+  const featurePrices=Object.fromEntries(Passport.OPTIONS.map(([name,key])=>[name,'+ '+L.money(pricing[key])]));
+  res.json({ready:true, total:L.money(estimate.total), count:Array.isArray(features)?features.length:0, items:estimate.items.map(i=>`${i.label} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}`), typePrices, featurePrices, pagePrice:L.money(pricing.page_supplementaire)});
+});
 app.get('/configurateur', (req, res) => {
   const u = currentUser(req);
   let proj = null;
-  if (req.query.projet && u) proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(Number(req.query.projet), u.id);
+  if (req.query.projet !== undefined && (typeof req.query.projet !== 'string' || !/^[1-9]\d{0,14}$/.test(req.query.projet))) return res.status(400).send('Identifiant de projet invalide.');
+  if (req.query.projet && u) proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.query.projet, u.id);
   const step = Number(req.query.etape || 1);
   if (!Number.isInteger(step) || step < 1 || step > 12) return res.status(400).send('Étape invalide.');
   const pricing = getPricing();
-  const stepsNav = CFG_STEPS.map((s, i) => `<span class="${i + 1 === step ? 'on' : ''}">${i + 1}. ${s}</span>`).join(' · ');
+  const stepsNav = CFG_STEPS.map((s, i) => `<span class="${i + 1 === step ? 'on' : ''}">${i + 1}. ${s}</span>`).join('');
   if (!u) return page(req, res, 'Configurateur de site', `<section class="wrap narrow"><h1>Configurateur de site</h1><p>Connectez-vous ou créez un compte gratuit avant de commencer : vos réponses seront enregistrées et vous pourrez reprendre votre projet.</p><div class="cta-row"><a class="btn btn-primary" href="/inscription">Créer un compte</a><a class="btn" href="/connexion?next=%2Fconfigurateur">Se connecter</a></div></section>`);
   if (req.query.projet && !proj) return res.status(404).send('Projet introuvable.');
+  if (proj && proj.status !== 'brouillon') return page(req, res, 'Demande transmise', `<section class="wrap narrow"><h1>Demande déjà transmise</h1><p>La demande est figée. Contactez le support pour toute modification.</p><a class="btn btn-primary" href="/app/projets/${proj.id}/passeport">Voir le passeport</a> <a class="btn" href="/app/projets">Mes projets</a></section>`);
   if (!proj && step > 1) return res.redirect('/configurateur');
-  const body = `<section class="wrap"><h1>Configurateur de site</h1><p class="steps-nav">${stepsNav}</p>
+  const estimate = proj?.site_type ? Passport.estimate(proj,pricing) : null;
+  const selectedFeatures = proj ? JSON.parse(proj.features || '[]') : [];
+  const panel = step >= 3 && proj ? `<aside class="estimate-panel" id="estimatePanel" data-project="${proj.id}" data-step="${step}"><div class="estimate-heading"><span>VOTRE BUDGET</span><span>✳</span></div><p class="estimate-label">Estimation actuelle</p><strong class="estimate-total" id="estimateTotal" aria-live="polite">${estimate ? L.money(estimate.total) : 'Choisissez un type de site'}</strong><p class="estimate-count" id="estimateCount">${selectedFeatures.length} fonctionnalité(s) sélectionnée(s)</p><details class="estimate-details"><summary>Voir le récapitulatif <span>↗</span></summary><ul id="estimateItems">${estimate ? estimate.items.map(i=>`<li>${L.esc(i.label)} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}</li>`).join('') : '<li>Sélectionnez un type de site.</li>'}</ul><p>Montant partiel indicatif. Fonctionnalités non chiffrées, rédaction, TVA et frais externes : sur devis ou à confirmer, non inclus.</p></details><p class="estimate-status" id="estimateStatus" aria-live="polite">Prix selon les choix enregistrés.</p></aside>` : '';
+  const body = `<section class="wrap wizard"><div class="wizard-heading"><span class="section-index">VOTRE PROJET / CONFIGURATEUR</span><h1>Une idée prend forme.</h1><p class="muted">Étape ${step} sur 12 · ${CFG_STEPS[step-1]}</p><progress class="wizard-progress" max="12" value="${step}" aria-label="Progression du configurateur : étape ${step} sur 12"></progress><p class="steps-nav">${stepsNav}</p></div>
   ${req.query.ok ? msg('Étape enregistrée.') : ''}${req.query.err ? msg('Veuillez remplir cette étape.', false) : ''}
-  <form method="POST" action="/configurateur?etape=${step}${proj ? '&projet=' + proj.id : ''}">${cfgForm(step, proj || (L.SECTORS.includes(req.query.secteur) ? {sector:req.query.secteur} : null), pricing)}
-  <div class="cta-row">${step > 1 ? `<a class="btn btn-ghost" href="/configurateur?etape=${step - 1}${proj ? '&projet=' + proj.id : ''}">← Retour</a>` : ''}<button class="btn btn-primary" type="submit">${step === 12 ? 'Envoyer ma demande' : 'Continuer →'}</button></div></form>
-  <p class="muted">${u.is_guest ? 'Mode invité : réponses temporaires, elles peuvent être effacées après une mise en veille.' : 'Vos réponses sont enregistrées à chaque étape.'}</p></section>`;
+  <div class="wizard-layout"><div class="wizard-content"><form id="wizardForm" method="POST" action="/configurateur?etape=${step}${proj ? '&projet=' + proj.id : ''}">${cfgForm(step, proj || (L.SECTORS.includes(req.query.secteur) ? {sector:req.query.secteur} : null), pricing)}
+  <div class="cta-row wizard-actions">${step > 1 ? `<a class="btn btn-ghost" href="/configurateur?etape=${step - 1}${proj ? '&projet=' + proj.id : ''}">← Retour</a>` : ''}<button class="btn btn-primary" type="submit">${step === 12 ? 'Envoyer ma demande' : 'Continuer →'}</button></div></form>
+  <p class="muted">${u.is_guest ? 'Mode invité : réponses temporaires, elles peuvent être effacées après une mise en veille.' : 'Vos réponses sont enregistrées en cliquant sur Continuer. Les modifications non enregistrées sont perdues si vous quittez la page.'}</p></div>${panel}</div></section>`;
   page(req, res, 'Configurateur de site', body);
 });
 app.post('/configurateur', requireAuth, (req, res) => {
   const u = req.user;
   const step = Number(req.query.etape || 1);
-  let proj = req.query.projet ? db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(Number(req.query.projet), u.id) : null;
+  if (req.query.projet !== undefined && (typeof req.query.projet !== 'string' || !/^[1-9]\d{0,14}$/.test(req.query.projet))) return res.status(400).send('Identifiant de projet invalide.');
+  let proj = req.query.projet ? db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.query.projet, u.id) : null;
   if (req.query.projet && !proj) return res.status(404).send('Projet introuvable.');
   if (proj && proj.status !== 'brouillon') return res.status(409).send('Demande déjà envoyée : contactez le support pour toute modification.');
   if (!proj && step !== 1) return res.status(400).send('Commencez à la première étape.');
@@ -325,12 +379,9 @@ app.post('/configurateur', requireAuth, (req, res) => {
   }
   if (step === 5 && (['color_main','color_second'].some(k => b[k] !== undefined && (typeof b[k] !== 'string' || !/^#[0-9a-f]{6}$/i.test(b[k]))) || (b.font !== undefined && !['Sans-serif','Serif','Moderne'].includes(b.font)) || (b.style !== undefined && !['Moderne','Classique','Élégant','Minimal'].includes(b.style)) || (b.btn_shape !== undefined && !['Arrondis','Rectangulaires'].includes(b.btn_shape)))) return res.status(400).send('Identité visuelle invalide.');
   if (step === 7 && (list(b.features).length > L.FEATURE_CHOICES.length || list(b.features).some(x=>typeof x !== 'string' || !L.FEATURE_CHOICES.includes(x)))) return res.status(400).send('Fonctionnalités invalides.');
+  if (step === 8 && ['have_logo','have_textes','have_photos','have_coordonnées','have_couleurs','have_infos commerciales'].some(k => b[k] !== undefined && !['on','1'].includes(b[k]))) return res.status(400).send('Contenu invalide.');
   if (step === 9 && ['seo_title','seo_desc','seo_local'].some(k=>b[k] !== undefined && (typeof b[k] !== 'string' || b[k].length > 500))) return res.status(400).send('Champs SEO invalides.');
   if (step === 10 && b.hosting !== undefined && !['Je possède déjà un domaine','Achat d’un domaine à prévoir','Hébergement à prévoir'].includes(b.hosting)) return res.status(400).send('Option de domaine invalide.');
-  if (!proj) {
-    const info = db.prepare('INSERT INTO projects (user_id, name, sector) VALUES (?, ?, ?)').run(u.id, 'Projet de site', req.query.secteur || '');
-    proj = db.prepare('SELECT * FROM projects WHERE id = ?').get(info.lastInsertRowid);
-  }
   const upd = {};
   if (step === 1) upd.sector = b.sector;
   if (step === 2) upd.objective = b.objective;
@@ -342,18 +393,34 @@ app.post('/configurateur', requireAuth, (req, res) => {
   if (step === 8) upd.content = JSON.stringify({ logo: !!b.have_logo, textes: !!b.have_textes, photos: !!b.have_photos, coordonnées: !!b.have_coordonnées, couleurs: !!b.have_couleurs, 'infos commerciales': !!b['have_infos commerciales'] });
   if (step === 9) upd.seo = JSON.stringify({ title: b.seo_title, desc: b.seo_desc, local: b.seo_local });
   if (step === 10) upd.domain = JSON.stringify({ hosting: b.hosting });
-  // Le nom et le statut ne sont enregistrés qu'après validation à l'étape 12.
-  for (const [k, v] of Object.entries(upd)) if (v !== undefined) db.prepare(`UPDATE projects SET ${k} = ?, updated_at = datetime('now') WHERE id = ?`).run(v, proj.id);
-  const fresh = db.prepare('SELECT * FROM projects WHERE id = ?').get(proj.id);
-  if (step === 11) db.prepare('UPDATE projects SET price = ? WHERE id = ?').run(L.calcProjectPrice(fresh, getPricing()), proj.id);
-  if (step === 12) {
-    if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 200 || !fresh.sector || !fresh.objective || !fresh.site_type || !fresh.template) return res.status(400).send('Complétez les étapes essentielles avant de demander un devis.');
-    // Une demande n'est ni une commande ni une facture. Geler son estimation et son contenu.
-    const estimate = Passport.estimate(fresh, getPricing());
-    db.prepare("UPDATE projects SET name = ?, status = 'devis demandé', price = ?, price_snapshot = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND status = 'brouillon'").run(b.name.trim(), estimate.total, JSON.stringify(estimate), proj.id, u.id);
-    audit(u.id, 'demande de site envoyée');
-    return res.redirect('/app/projets?ok=1');
-  }
+  // Une seule transaction sérialise modifications et envoi, même sur plusieurs processus.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (!proj) {
+      const info = db.prepare('INSERT INTO projects (user_id, name, sector) VALUES (?, ?, ?)').run(u.id, 'Projet de site', b.sector);
+      proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(info.lastInsertRowid, u.id);
+    } else {
+      proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(proj.id, u.id);
+      if (!proj) { db.exec('ROLLBACK'); return res.status(404).send('Projet introuvable.'); }
+      if (proj.status !== 'brouillon') { db.exec('ROLLBACK'); return res.status(409).send('Demande déjà envoyée : contactez le support pour toute modification.'); }
+    }
+    if (step === 12) {
+      if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 200 || !L.SECTORS.includes(proj.sector) || !L.OBJECTIVES.includes(proj.objective) || !L.SITE_TYPES.includes(proj.site_type) || !L.TEMPLATES.some(t=>t.id===proj.template)) { db.exec('ROLLBACK'); return res.status(400).send('Complétez les étapes essentielles avant de demander un devis.'); }
+      const estimate = Passport.estimate(proj, getPricing());
+      db.prepare("UPDATE projects SET name=?, status='devis demandé', price=?, price_snapshot=?, updated_at=datetime('now') WHERE id=? AND user_id=? AND status='brouillon'").run(b.name.trim(), estimate.total, JSON.stringify(estimate), proj.id, u.id);
+      audit(u.id, 'demande de site envoyée');
+      db.exec('COMMIT');
+      return res.redirect('/app/projets?ok=1');
+    }
+    const entries = Object.entries(upd).filter(([,v])=>v !== undefined);
+    if (entries.length) db.prepare(`UPDATE projects SET ${entries.map(([k])=>`${k}=?`).join(',')}, updated_at=datetime('now') WHERE id=? AND user_id=? AND status='brouillon'`).run(...entries.map(([,v])=>v),proj.id,u.id);
+    if (step === 11) {
+      const fresh = db.prepare('SELECT * FROM projects WHERE id=? AND user_id=?').get(proj.id,u.id);
+      db.prepare('UPDATE projects SET price=? WHERE id=? AND user_id=?').run(L.calcProjectPrice(fresh,getPricing()),proj.id,u.id);
+    }
+    db.prepare("UPDATE projects SET wizard_step=MAX(wizard_step,?), updated_at=datetime('now') WHERE id=? AND user_id=?").run(step+1,proj.id,u.id);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect(`/configurateur?etape=${step + 1}&projet=${proj.id}&ok=1`);
 });
 
@@ -379,16 +446,20 @@ app.get('/app/projets', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC').all(req.user.id);
   appPage(req, res, 'Mes projets', `<h1>Mes projets</h1>${req.query.ok ? msg('Demande de devis envoyée et projet enregistré.') : ''}
   <a class="btn btn-primary" href="/configurateur">+ Nouveau projet de site</a>
-  ${rows.map(p => `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.esc(p.sector)} · ${L.esc(p.site_type)} · Statut : ${L.esc(p.status)} · Estimation : ${L.money(Passport.estimateForProject(p, getPricing()).estimate.total)}</p><div class="cta-row">${p.status !== 'brouillon' && Payments.isConfigured() ? `<a class="btn" href="/app/projets/${p.id}/offre-test">Offre de paiement test</a>` : ''}${p.status === 'brouillon' ? `<a class="btn btn-ghost" href="/configurateur?projet=${p.id}&etape=1">Reprendre</a>` : '<span class="muted">Demande transmise : contactez le support pour toute modification.</span>'}<a class="btn btn-ghost" href="/app/projets/${p.id}/passeport">Passeport de projet</a><a class="btn btn-ghost" href="/app/projets/${p.id}/editeur">Éditeur</a>${p.status === 'brouillon' ? `<form method="POST" action="/app/projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form>` : ''}</div></div>`).join('') || '<p>Aucun projet pour le moment.</p>'}`);
+  ${rows.map(p => `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.esc(p.sector)} · ${L.esc(p.site_type)} · Statut : ${L.esc(p.status)} · Estimation : ${L.money(Passport.estimateForProject(p, getPricing()).estimate.total)}</p><div class="cta-row">${p.status !== 'brouillon' && Payments.isConfigured() ? `<a class="btn" href="/app/projets/${p.id}/offre-test">Offre de paiement test</a>` : ''}${p.status === 'brouillon' ? `<a class="btn btn-ghost" href="/configurateur?projet=${p.id}&etape=${p.wizard_step}">Reprendre à l’étape ${p.wizard_step}</a>` : '<span class="muted">Demande transmise : contactez le support pour toute modification.</span>'}<a class="btn btn-ghost" href="/app/projets/${p.id}/passeport">Passeport de projet</a><a class="btn btn-ghost" href="/app/projets/${p.id}/editeur">Éditeur</a>${p.status === 'brouillon' ? `<form method="POST" action="/app/projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form>` : ''}</div></div>`).join('') || '<p>Aucun projet pour le moment.</p>'}`);
 });
 app.post('/app/projets/:id/supprimer', requireAuth, (req, res) => {
-  const owned = db.prepare('SELECT id, status FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!owned) return res.status(404).send('Projet introuvable.');
-  if (owned.status !== 'brouillon') return res.status(409).send('Une demande transmise ne peut pas être supprimée ici. Contactez le support.');
-  db.prepare('DELETE FROM editor_history WHERE project_id = ?').run(owned.id);
-  db.prepare('DELETE FROM editor_state WHERE project_id = ?').run(owned.id);
-  db.prepare('DELETE FROM site_sections WHERE project_id = ?').run(owned.id);
-  db.prepare('DELETE FROM projects WHERE id = ? AND user_id = ?').run(owned.id, req.user.id);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const owned = db.prepare('SELECT id, status FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+    if (!owned) { db.exec('ROLLBACK'); return res.status(404).send('Projet introuvable.'); }
+    if (owned.status !== 'brouillon') { db.exec('ROLLBACK'); return res.status(409).send('Une demande transmise ne peut pas être supprimée ici. Contactez le support.'); }
+    db.prepare('DELETE FROM editor_history WHERE project_id = ?').run(owned.id);
+    db.prepare('DELETE FROM editor_state WHERE project_id = ?').run(owned.id);
+    db.prepare('DELETE FROM site_sections WHERE project_id = ?').run(owned.id);
+    db.prepare('DELETE FROM projects WHERE id = ? AND user_id = ?').run(owned.id, req.user.id);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/app/projets');
 });
 // Le passeport est privé, établi à partir des réponses du client, sans fournisseur externe.
