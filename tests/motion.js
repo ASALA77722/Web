@@ -18,6 +18,8 @@ assert.match(page,/<div class="ambient-background" aria-hidden="true">/);
 assert.match(page,/href="#main-content"/);
 assert.match(page,/<main id="main-content" tabindex="-1">/);
 assert.match(page,/href="\/ambient.css"/);
+assert.match(page,/<link rel="icon" type="image\/svg\+xml" href="\/favicon.svg">/);
+assert.match(page,/<link rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon.png">/);
 assert.match(page,/localStorage\.getItem\('motion'\)/);
 assert.match(views.homePage({}),/data-motion-scene/);
 assert.equal((views.homePage({}).match(/floating-coin/g) || []).length,5);
