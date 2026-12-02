@@ -174,6 +174,8 @@ const net = require('node:net');
     const newTrace=await a.get(`/app/devis/${sharedId}/partage/${shareRow.id}/trace`);assert.ok(newTrace.text.includes('300,00 €'));assert.ok(newTrace.text.includes('Réponse déclarée'));assert.ok(!newTrace.text.includes('<exemple>'));if(shareRow.response_name==='Client <exemple>')assert.ok(newTrace.text.includes('Client &lt;exemple&gt;'));assert.ok(!newTrace.text.includes(link.split('/').pop()));assert.equal((await anon.get(`/app/devis/${sharedId}/partage/${shareRow.id}/trace`)).status,302);storedShare.close();
     // Expiration côté serveur ; création d'un nouveau lien et suppression du compte.
     const bQuote=await b.post('/app/devis/creer',sharedDraft),bId=bQuote.location.split('/')[3];
+    assert.ok(!(await a.get('/app/devis?q='+encodeURIComponent('DV-'))).text.includes('href="/app/devis/'+bId+'/apercu"'));
+    const bList=await b.get('/app/devis?valid=en-cours');assert.ok(bList.text.includes('href="/app/devis/'+bId+'/apercu"'));assert.ok(!bList.text.includes('href="/app/devis/'+sharedId+'/apercu"'));
     const bShare=await b.post(`/app/devis/${bId}/partage`,{}),bLink=bShare.text.match(/href="(\/proposition\/[a-f0-9]{64})"/)[1];
     const expireDb=new DatabaseSync(path.join(dir,'test.db'));expireDb.prepare("UPDATE quote_shares SET expires_at='2000-01-01T00:00:00.000Z' WHERE quote_id=?").run(bId);expireDb.close();
     assert.equal((await anon.get(bLink)).status,404);assert.equal((await anon.post(bLink+'/repondre',{name:'Client',confirmation:'oui'})).status,404);
@@ -246,6 +248,14 @@ const net = require('node:net');
     assert.equal((await anon.get(bLinkActive)).status,404);
     assert.equal((await b.get('/app')).status,302);
 
+    // Recherche privée, cumul de filtres, conservation des liens et pagination réelle.
+    for(let n=0;n<21;n++) assert.equal((await a.post('/app/devis/ajouter',{title:'Lot suivi '+String(n).padStart(2,'0'),client_name:'Élodie',items:'Prestation;1;5'})).status,302);
+    const quoteFiltered=await a.get('/app/devis?q=ELODIE&status=brouillon&valid=inconnue');assert.equal(quoteFiltered.status,200);assert.ok(quoteFiltered.text.includes('21 résultat(s)'));assert.ok(quoteFiltered.text.includes('Lot suivi 20'));assert.ok(!quoteFiltered.text.includes('Lot suivi 00'));assert.ok(quoteFiltered.text.includes('Page suivante'));
+    const quoteSecond=await a.get('/app/devis?q=ELODIE&status=brouillon&valid=inconnue&page=2');assert.ok(quoteSecond.text.includes('Lot suivi 00'));assert.ok(!quoteSecond.text.includes('Lot suivi 20'));assert.ok(quoteSecond.text.includes('Page précédente'));assert.ok(quoteSecond.text.includes('q=ELODIE&amp;status=brouillon&amp;valid=inconnue&amp;page=1'));
+    assert.equal((await a.get('/app/devis?page=0')).status,400);assert.equal((await a.get('/app/devis?status=incorrect')).status,400);assert.equal((await a.get('/app/devis?q=a&q=b')).status,400);
+    const quoteEscaped=await a.get('/app/devis?q=%3Cscript%3E');assert.ok(quoteEscaped.text.includes('value="&lt;script&gt;"'));assert.ok(!quoteEscaped.text.includes('value="<script>"'));
+    const noMatch=await a.get('/app/devis?q=introuvable');assert.ok(noMatch.text.includes('Aucun devis ne correspond'));
+    assert.equal((await anon.get('/app/devis?q=ELODIE')).status,302);
     assert.equal((await a.post('/app/abonnement/credits',{pack:'1000',price:'0'})).status,503);
     assert.equal((await anon.post('/mot-de-passe-oublie',{email:'a@example.fr'})).status,503);
     assert.ok(!(await anon.get('/mot-de-passe-oublie?token=abc')).text.includes('jeton de réinitialisation est'));
