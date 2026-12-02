@@ -143,13 +143,25 @@ main a:not(.btn):not(.site-button):not(.quick-guide-card):hover { color: var(--b
 }
 .site-button:hover { filter: brightness(1.15); }
 
-/* Fond ambiant spatial noir pur & étoiles argentées (Sombre) + épuré (Jour) */
+/* Fond ambiant spatial noir pur & vague d’étoiles fondue (Sombre) + épuré (Jour) */
 .ambient-background {
   background:
-    radial-gradient(ellipse at 82% 10%, rgba(255, 255, 255, 0.045), transparent 44%),
-    radial-gradient(ellipse at 12% 82%, rgba(255, 255, 255, 0.025), transparent 50%),
+    radial-gradient(ellipse at 82% 10%, rgba(255, 255, 255, 0.035), transparent 46%),
+    radial-gradient(ellipse at 12% 82%, rgba(255, 255, 255, 0.02), transparent 52%),
     linear-gradient(180deg, #000000 0%, #050507 100%) !important;
 }
+.starfield { opacity: 0.35; }
+.star-wave-canvas,
+.touch-star-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+.star-wave-canvas { z-index: 0; }
+.touch-star-canvas { z-index: 9998; }
 .ambient-grid {
   opacity: 0.22;
   background-image: linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
@@ -1105,71 +1117,13 @@ html.light .quote-line legend { color: var(--brand) !important; }
 .footer-grid a:hover { color: var(--brand2) !important; }
 .footer-base { border-top: 1px solid var(--line) !important; color: var(--muted) !important; }
 
-/* Réaction tactile & clic globale sur tout l’écran */
-@keyframes touch-glow-burst {
-  0% { opacity: 0.9; transform: translate(-50%, -50%) scale(0.18); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.65); }
-}
-@keyframes touch-ring-expand {
-  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.15); border-width: 2.5px; }
-  65% { opacity: 0.5; }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.55); border-width: 1px; }
-}
-@keyframes touch-spark-fly {
-  0% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--spark-ang, 0deg)) translateX(4px) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--spark-ang, 0deg)) translateX(36px) scale(0.25); }
-}
+/* Réaction tactile & clic sur les touches + vagues stellaires canvas */
 @keyframes touch-target-pulse {
   0% { transform: scale(0.975); box-shadow: 0 0 28px rgba(255, 255, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.42); }
   55% { transform: scale(1.012); }
   100% { transform: scale(1); }
 }
 
-.touch-ripple {
-  position: fixed;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  z-index: 9998;
-  overflow: visible;
-}
-.touch-ripple-glow {
-  position: absolute;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.48) 0%, rgba(212, 212, 216, 0.16) 45%, transparent 72%);
-  animation: touch-glow-burst 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-.touch-ripple-ring {
-  position: absolute;
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.78);
-  box-shadow: 0 0 14px rgba(255, 255, 255, 0.28);
-  animation: touch-ring-expand 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-.touch-spark {
-  position: absolute;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
-  animation: touch-spark-fly 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-html.light .touch-ripple-glow {
-  background: radial-gradient(circle, rgba(9, 9, 11, 0.24) 0%, rgba(9, 9, 11, 0.08) 45%, transparent 72%);
-}
-html.light .touch-ripple-ring {
-  border-color: rgba(9, 9, 11, 0.55);
-  box-shadow: 0 0 10px rgba(9, 9, 11, 0.14);
-}
-html.light .touch-spark {
-  background: #09090b;
-  box-shadow: 0 0 6px rgba(9, 9, 11, 0.4);
-}
 .touch-flash {
   animation: pro-gradient-shift 6s ease-in-out infinite, touch-target-pulse 420ms cubic-bezier(0.16, 1, 0.3, 1) !important;
   border-color: rgba(255, 255, 255, 0.85) !important;
@@ -1198,16 +1152,14 @@ html[data-motion="off"] .quick-guide-card,
 html[data-motion="off"] .pricing-nav a,
 html[data-motion="off"] .steps-nav .on,
 html[data-motion="off"] .app-menu-links [aria-current="page"],
-html[data-motion="off"] .touch-flash,
-html[data-motion="off"] .touch-ripple,
-html[data-motion="off"] .touch-ripple * {
+html[data-motion="off"] .touch-flash {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .btn, .btn-primary, .btn-outline, .btn-ghost, .a11y-pill, .icon-btn, .lang-group, .lang-group a,
   .service-link, .choice-card, .eyebrow, .hero-copy h1 em, h2 em, .logo .logo-mark,
   .overview-stat, .quick-guide-card, .pricing-nav a, .steps-nav .on, .app-menu-links [aria-current="page"],
-  .touch-flash, .touch-ripple, .touch-ripple * {
+  .touch-flash {
     animation: none !important;
   }
 }
