@@ -672,8 +672,13 @@ function docPage(req, res, title, kind) {
 }
 // Les nouveaux devis détaillés restent des brouillons : l'aperçu est privé et non certifié.
 app.get('/app/devis/nouveau', requireAuth, (req,res) => appPage(req,res,'Préparer un devis',QuotePages.form({name:req.user.name})));
+// Aperçu calculé sans enregistrement ; le même moteur sert au devis final.
+app.post('/app/devis/calculer',requireAuth,(req,res)=>{
+  try { const totals=Quote.calculate(req.body);res.json({ht:L.money(totals.total_ht_cents/100),tax:L.money(totals.total_tax_cents/100),ttc:L.money(totals.total_ttc_cents/100)}); }
+  catch(e) { res.status(400).json({error:e.message}); }
+});
 app.post('/app/devis/creer', requireAuth, (req,res) => {
-  let details; try { details=Quote.parse(req.body); } catch(e) { return res.status(400).send('Devis invalide : ' + L.esc(e.message)); }
+  let details; try { details=Quote.parse(req.body); } catch(e) { res.status(400);return appPage(req,res,'Préparer un devis',QuotePages.form({details:QuotePages.recover(req.body),error:e.message})); }
   const number='DV-'+crypto.randomBytes(8).toString('hex').toUpperCase();
   const legacy=details.lines.map(l=>({d:l.description,q:Number(l.quantity),p:l.unit_price_cents/100}));
   const row=db.prepare("INSERT INTO quotes (user_id,number,title,items,total,client_name,status,details_json) VALUES (?,?,?,?,?,?,'brouillon',?)").run(req.user.id,number,details.title,JSON.stringify(legacy),details.total_ttc_cents/100,details.client_name,JSON.stringify(details));
@@ -692,15 +697,20 @@ app.post('/app/devis/:id/dupliquer',requireAuth,detailedQuote,(req,res)=>{
   const row=db.prepare("INSERT INTO quotes (user_id,number,title,items,total,client_name,status,details_json) VALUES (?,?,?,?,?,?,'brouillon',?)").run(req.user.id,number,original.title,original.items,original.total,original.client_name,original.details_json);
   res.redirect(`/app/devis/${row.lastInsertRowid}/modifier`);
 });
+function quoteVersion(quote) { return crypto.createHash('sha256').update(quote.details_json).digest('hex'); }
 app.get('/app/devis/:id/modifier',requireAuth,detailedQuote,(req,res)=>{
   if (req.quote.status!=='brouillon' || QuoteSharing.list(req.quote.id,req.user.id).some(x=>!x.revoked_at && x.expires_at>new Date().toISOString())) return res.status(409).send('Le devis est verrouillé. Révoquez son lien actif avant modification ou dupliquez-le.');
-  appPage(req,res,'Modifier un devis',QuotePages.form({details:req.quoteDetails,id:req.quote.id}));
+  appPage(req,res,'Modifier un devis',QuotePages.form({details:req.quoteDetails,id:req.quote.id,version:quoteVersion(req.quote)}));
 });
+function quoteEditConflict(req,res) {
+  res.status(409);return appPage(req,res,'Devis verrouillé',QuotePages.form({id:req.quote.id,details:QuotePages.recover(req.body),error:'Le devis a été verrouillé ou modifié entre-temps',locked:true}));
+}
 app.post('/app/devis/:id/modifier',requireAuth,detailedQuote,(req,res)=>{
-  let details; try { details=Quote.parse(req.body); } catch(e) { return res.status(400).send('Devis invalide : ' + L.esc(e.message)); }
+  if (req.quote.status!=='brouillon' || QuoteSharing.list(req.quote.id,req.user.id).some(x=>!x.revoked_at && x.expires_at>new Date().toISOString()) || typeof req.body.version!=='string' || req.body.version!==quoteVersion(req.quote)) return quoteEditConflict(req,res);
+  let details; try { details=Quote.parse(req.body); } catch(e) { res.status(400);return appPage(req,res,'Modifier un devis',QuotePages.form({id:req.quote.id,details:QuotePages.recover(req.body),version:quoteVersion(req.quote),error:e.message})); }
   const legacy=details.lines.map(l=>({d:l.description,q:Number(l.quantity),p:l.unit_price_cents/100}));
-  const updated=db.prepare("UPDATE quotes SET title=?,items=?,total=?,client_name=?,details_json=? WHERE id=? AND user_id=? AND status='brouillon' AND NOT EXISTS (SELECT 1 FROM quote_shares s WHERE s.quote_id=quotes.id AND s.revoked_at='' AND s.expires_at>?)").run(details.title,JSON.stringify(legacy),details.total_ttc_cents/100,details.client_name,JSON.stringify(details),req.quote.id,req.user.id,new Date().toISOString());
-  if (!updated.changes) return res.status(409).send('Le devis est verrouillé ou a changé. Rechargez la page.');
+  const updated=db.prepare("UPDATE quotes SET title=?,items=?,total=?,client_name=?,details_json=? WHERE id=? AND user_id=? AND status='brouillon' AND details_json=? AND NOT EXISTS (SELECT 1 FROM quote_shares s WHERE s.quote_id=quotes.id AND s.revoked_at='' AND s.expires_at>?)").run(details.title,JSON.stringify(legacy),details.total_ttc_cents/100,details.client_name,JSON.stringify(details),req.quote.id,req.user.id,req.quote.details_json,new Date().toISOString());
+  if (!updated.changes) return quoteEditConflict(req,res);
   res.redirect(`/app/devis/${req.quote.id}/apercu`);
 });
 // Les liens sont communiqués manuellement. Leur secret n'est jamais stocké en clair.

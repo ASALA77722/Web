@@ -19,18 +19,9 @@ function decimal(value, scale, max) {
   return result;
 }
 function values(v) { return Array.isArray(v) ? v : typeof v === 'string' ? [v] : []; }
-function parse(body) {
-  const result = {
-    title: text(body,'title',160,true), issuer_name: text(body,'issuer_name',200,true),
-    issuer_address: text(body,'issuer_address',500,true), issuer_siren: text(body,'issuer_siren',30,true),
-    issuer_vat: text(body,'issuer_vat',50), client_name: text(body,'client_name',200,true),
-    client_address: text(body,'client_address',500,true), issue_date: text(body,'issue_date',10,true),
-    valid_until: text(body,'valid_until',10,true), payment_terms: text(body,'payment_terms',1000,true),
-    notes: text(body,'notes',2000), tax_mode: text(body,'tax_mode',20,true)
-  };
-  if (!/^\d{9}$/.test(result.issuer_siren.replace(/\s/g,''))) throw new Error('SIREN : 9 chiffres requis.');
-  if (!date(result.issue_date) || !date(result.valid_until) || result.valid_until < result.issue_date) throw new Error('Dates invalides : la fin de validité doit suivre la date du devis.');
-  if (!['normal','franchise'].includes(result.tax_mode)) throw new Error('Régime de TVA invalide.');
+function calculate(body) {
+  const taxMode=text(body,'tax_mode',20,true), result={};
+  if (!['normal','franchise'].includes(taxMode)) throw new Error('Régime de TVA invalide.');
   const descriptions=values(body.line_description), quantities=values(body.line_quantity), prices=values(body.line_price), rates=values(body.line_vat);
   if (!descriptions.length || descriptions.length > 20 || descriptions.length !== quantities.length || descriptions.length !== prices.length || descriptions.length !== rates.length) throw new Error('Lignes invalides.');
   const groups = new Map(); let totalHT=0n;
@@ -42,7 +33,7 @@ function parse(body) {
     if (!d.trim() || d.length>200 || !VAT_RATES.includes(vat)) throw new Error('Description ou taux de TVA invalide.');
     const quantity=decimal(q,3,10000000), price=decimal(p,2,100000000);
     if (quantity===0n) throw new Error('La quantité doit être positive.');
-    if (result.tax_mode==='franchise' && vat!=='0') throw new Error('En franchise de TVA, choisissez 0 % pour chaque ligne.');
+    if (taxMode==='franchise' && vat!=='0') throw new Error('En franchise de TVA, choisissez 0 % pour chaque ligne.');
     const ht=(quantity*price+500n)/1000n;
     totalHT+=ht; groups.set(vat,(groups.get(vat)||0n)+ht);
     result.lines.push({description:d.trim(),quantity:q.trim().replace(',','.'),unit_price_cents:Number(price),vat_rate:vat,ht_cents:Number(ht)});
@@ -54,7 +45,21 @@ function parse(body) {
   }).sort((a,b)=>Number(a.rate)-Number(b.rate));
   const totalTax=result.tax_groups.reduce((a,g)=>a+BigInt(g.tax_cents),0n);
   result.total_ht_cents=Number(totalHT);result.total_tax_cents=Number(totalTax);result.total_ttc_cents=Number(totalHT+totalTax);
+  return result;
+}
+function parse(body) {
+  const result = {
+    title: text(body,'title',160,true), issuer_name: text(body,'issuer_name',200,true),
+    issuer_address: text(body,'issuer_address',500,true), issuer_siren: text(body,'issuer_siren',30,true),
+    issuer_vat: text(body,'issuer_vat',50), client_name: text(body,'client_name',200,true),
+    client_address: text(body,'client_address',500,true), issue_date: text(body,'issue_date',10,true),
+    valid_until: text(body,'valid_until',10,true), payment_terms: text(body,'payment_terms',1000,true),
+    notes: text(body,'notes',2000), tax_mode: text(body,'tax_mode',20,true)
+  };
+  if (!/^\d{9}$/.test(result.issuer_siren.replace(/\s/g,''))) throw new Error('SIREN : 9 chiffres requis.');
+  if (!date(result.issue_date) || !date(result.valid_until) || result.valid_until < result.issue_date) throw new Error('Dates invalides : la fin de validité doit suivre la date du devis.');
+  Object.assign(result, calculate(body));
   result.version=1;
   return result;
 }
-module.exports={parse,VAT_RATES};
+module.exports={parse,calculate,VAT_RATES};
