@@ -44,3 +44,21 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 .brand-star{display:inline-block;width:1em;height:1em;vertical-align:-.1em}
 .logo .logo-mark{border:0;background:none;box-shadow:none;overflow:hidden}
 .logo-mark img{display:block;width:100%;height:100%}
+
+/* Ciel fixe partagé par toutes les pages : les surfaces de lecture restent au-dessus. */
+.starfield{position:absolute;inset:0;pointer-events:none;background:url('/stars.svg') repeat 0 0/560px 480px}
+.starfield-base{opacity:.78}
+.starfield-twinkle{background-position:237px 165px;opacity:.34;animation:stars-twinkle 4s ease-in-out infinite alternate}
+.shooting-star{position:absolute;display:block;pointer-events:none;width:112px;height:2px;opacity:0;border-radius:99px;background:linear-gradient(90deg,transparent,#e9d9b9 75%,#fff8e8);box-shadow:0 0 5px #d9c6a65c;transform:rotate(-26deg);animation:shooting-star-flight 12s linear infinite}
+.shooting-star-a{top:14%;left:68%;animation-delay:-.4s}
+.shooting-star-b{top:38%;left:87%;animation-delay:-3.4s}
+.shooting-star-c{top:61%;left:50%;animation-delay:-6.4s}
+.shooting-star-d{top:7%;left:34%;animation-delay:-9.4s}
+@keyframes stars-twinkle{from{opacity:.16}to{opacity:.5}}
+@keyframes shooting-star-flight{0%{opacity:0;transform:rotate(-26deg) translateX(0)}2%{opacity:.9}11%{opacity:.65}14%,100%{opacity:0;transform:rotate(-26deg) translateX(-290px)}}
+/* L'image de l'accueil et les grandes bandes laissent voir le ciel sans perdre leur contraste. */
+.home-hero{background:transparent}
+.home-hero::before{opacity:.65}
+.tools-strip{background:linear-gradient(115deg,#151510cc,#1b1b15cc 55%,#0e0f0ccc)}
+.site-footer{background:#10110ed9}
+@media(max-width:640px){.home-hero{background:transparent}.starfield{background-size:440px auto}.shooting-star{width:80px}}

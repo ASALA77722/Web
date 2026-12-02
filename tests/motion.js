@@ -15,6 +15,8 @@ assert.equal(main(views.appMotion('/app/clients/1/modifier')),main(views.appMoti
 const page = views.layout({title:'Test',body:'',pricing:{}});
 assert.match(page,/id="motionBtn"/);
 assert.match(page,/<div class="ambient-background" aria-hidden="true">/);
+assert.match(page,/class="starfield starfield-base"/);
+assert.equal((page.match(/class="shooting-star shooting-star-/g) || []).length,4);
 assert.match(page,/href="#main-content"/);
 assert.match(page,/<main id="main-content" tabindex="-1">/);
 assert.match(page,/href="\/ambient.css"/);
