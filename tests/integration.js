@@ -140,6 +140,24 @@ const net = require('node:net');
     let created=await a.post('/app/devis/creer',draft);assert.equal(created.status,302);assert.match(created.location,/^\/app\/devis\/\d+\/apercu$/);const quoteId=created.location.split('/')[3];
     let preview=await a.get(created.location);assert.equal(preview.status,200);assert.ok(preview.text.includes('240,00 €'));assert.ok(preview.text.includes('40,00 €'));assert.ok(preview.text.includes('Alice &lt;script&gt;'));assert.ok(!preview.text.includes('Alice <script>'));assert.equal(preview.headers.get('cache-control'),'no-store');
     assert.equal((await b.get(created.location)).status,404);assert.equal((await b.post(`/app/devis/${quoteId}/modifier`,draft)).status,404);assert.equal((await anon.get(created.location)).status,302);
+    // Profil privé, valeurs facultatives et instantanés de devis inchangés.
+    const defaults={issuer_name:'Atelier <unique>',issuer_siren:'123456789',issuer_vat:'FR123',issuer_address:'1 rue du profil',payment_terms:'Paiement à réception',tax_mode:'franchise'};
+    assert.equal((await anon.get('/app/devis/profil')).status,302);
+    assert.equal((await a.post('/app/devis/profil',defaults,'http://evil.invalid')).status,403);
+    const badProfile=await a.post('/app/devis/profil',{...defaults,issuer_siren:'invalide'});assert.equal(badProfile.status,400);assert.ok(badProfile.text.includes('Atelier &lt;unique&gt;'));assert.ok(badProfile.text.includes('value="invalide"'));
+    assert.equal((await a.post('/app/devis/profil',defaults)).location,'/app/devis/profil?ok=1');
+    const profilePage=await a.get('/app/devis/profil');assert.ok(profilePage.text.includes('Atelier &lt;unique&gt;'));assert.ok(!profilePage.text.includes('Atelier <unique>'));
+    assert.ok((await a.get('/app/clients')).text.includes('href="/app/devis/nouveau?client=1"'));
+    const fromClient=await a.get('/app/devis/nouveau?client=1');assert.equal(fromClient.status,200);assert.ok(fromClient.text.includes('value="Client modifié"'));assert.ok(fromClient.text.includes('Atelier &lt;unique&gt;'));assert.ok(fromClient.text.includes('ne sera pas synchronisé'));
+    assert.equal((await b.get('/app/devis/nouveau?client=1')).status,404);assert.equal((await a.get('/app/devis/nouveau?client=1&client=2')).status,404);assert.equal((await a.get('/app/devis/nouveau?client=abc')).status,404);
+    const prefilled=await a.get('/app/devis/nouveau');assert.ok(prefilled.text.includes('value="Atelier &lt;unique&gt;"'));assert.ok(prefilled.text.includes('1 rue du profil'));assert.ok(prefilled.text.includes('Paiement à réception'));assert.match(prefilled.text,/value="franchise" selected/);assert.equal((prefilled.text.match(/value="0" selected/g)||[]).length,5);
+    assert.ok(!(await b.get('/app/devis/nouveau')).text.includes('Atelier &lt;unique&gt;'));
+    assert.equal(JSON.parse((await a.get('/app/parametres/export')).text).quote_profile.issuer_name,'Atelier <unique>');assert.equal(JSON.parse((await b.get('/app/parametres/export')).text).quote_profile,null);
+    assert.ok((await a.get(created.location)).text.includes('Entreprise EI'));assert.ok(!(await a.get(created.location)).text.includes('Atelier &lt;unique&gt;'));
+    const fromProfile=await a.post('/app/devis/creer',{...draft,...defaults,line_vat:'0'});assert.equal(fromProfile.status,302);assert.ok((await a.get(fromProfile.location)).text.includes('Atelier &lt;unique&gt;'));
+    assert.equal((await a.post('/app/devis/profil/effacer',{})).status,302);assert.ok(!(await a.get('/app/devis/nouveau')).text.includes('Atelier &lt;unique&gt;'));assert.ok((await a.get(created.location)).text.includes('Entreprise EI'));assert.ok((await a.get(fromProfile.location)).text.includes('Atelier &lt;unique&gt;'));assert.equal(JSON.parse((await a.get('/app/parametres/export')).text).quote_profile,null);
+    assert.equal((await b.post('/app/devis/profil',{...defaults,issuer_name:'Profil B'})).status,302);
+
     const editVersion=(await a.get(`/app/devis/${quoteId}/modifier`)).text.match(/name="version" value="([a-f0-9]{64})"/)[1];
     const editError=await a.post(`/app/devis/${quoteId}/modifier`,{...draft,version:editVersion,issuer_siren:'invalid',line_price:'125'});assert.equal(editError.status,400);assert.ok(editError.text.includes('value="125"'));assert.ok((await a.get(created.location)).text.includes('240,00 €'));
     assert.equal((await a.post(`/app/devis/${quoteId}/modifier`,{...draft,version:editVersion,line_price:'125'})).status,302);assert.ok((await a.get(created.location)).text.includes('300,00 €'));
@@ -245,6 +263,7 @@ const net = require('node:net');
     assert.equal((await b.get('/app')).status,302);
     assert.equal((await b.post('/connexion',{email:'b@example.fr',password:'password123'})).location,'/app');
     assert.equal((await b.post('/app/parametres/supprimer-compte',{password:'password123'})).status,302);
+    const afterDeleteProfile=new DatabaseSync(path.join(dir,'test.db'));assert.equal(afterDeleteProfile.prepare("SELECT count(*) AS n FROM quote_profiles WHERE issuer_name='Profil B'").get().n,0);afterDeleteProfile.close();
     assert.equal((await anon.get(bLinkActive)).status,404);
     assert.equal((await b.get('/app')).status,302);
 

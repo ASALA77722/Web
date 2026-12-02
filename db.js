@@ -228,6 +228,13 @@ for (const table of ['quotes', 'invoices']) {
 // Les devis détaillés conservent un instantané ; les anciens restent inchangés.
 const quoteColumns = new Set(db.prepare('PRAGMA table_info(quotes)').all().map(c => c.name));
 if (!quoteColumns.has('details_json')) db.exec("ALTER TABLE quotes ADD COLUMN details_json TEXT NOT NULL DEFAULT ''");
+// Valeurs par défaut privées ; les devis déjà enregistrés restent des instantanés.
+db.exec(`CREATE TABLE IF NOT EXISTS quote_profiles (
+  user_id INTEGER PRIMARY KEY,
+  issuer_name TEXT NOT NULL DEFAULT '', issuer_address TEXT NOT NULL DEFAULT '',
+  issuer_siren TEXT NOT NULL DEFAULT '', issuer_vat TEXT NOT NULL DEFAULT '',
+  payment_terms TEXT NOT NULL DEFAULT '', tax_mode TEXT NOT NULL DEFAULT 'normal'
+);`);
 // Lien privé révocable : seul un condensat du secret est conservé, avec l'instantané partagé.
 db.exec(`CREATE TABLE IF NOT EXISTS quote_shares (
   id INTEGER PRIMARY KEY AUTOINCREMENT, quote_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
