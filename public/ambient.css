@@ -40,3 +40,7 @@ html[data-page-hidden="true"] .ambient-background *,html[data-page-hidden="true"
 /* La pause explicite et la préférence système stoppent aussi ces nouveaux effets. */
 html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="off"] *::after{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Le symbole est vectoriel plutôt qu'un caractère emoji, y compris sur iPhone. */
+.brand-star{display:inline-block;width:1em;height:1em;vertical-align:-.1em}
+.logo .logo-mark{border:0;background:none;box-shadow:none;overflow:hidden}
+.logo-mark img{display:block;width:100%;height:100%}
