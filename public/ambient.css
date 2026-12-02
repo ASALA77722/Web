@@ -62,3 +62,17 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 .tools-strip{background:linear-gradient(115deg,#151510cc,#1b1b15cc 55%,#0e0f0ccc)}
 .site-footer{background:#10110ed9}
 @media(max-width:640px){.home-hero{background:transparent}.starfield{background-size:440px auto}.shooting-star{width:80px}}
+
+/* Accès direct et équilibré aux services, sans faire disparaître leurs limites. */
+.services-directory{padding-top:85px;padding-bottom:90px;border-bottom:1px solid #ffffff12;scroll-margin-top:95px}
+.services-heading{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:end;margin-bottom:30px}
+.services-heading h2{max-width:630px;margin:15px 0 0;font-size:clamp(2.2rem,4.4vw,4rem);font-weight:500;letter-spacing:-.06em}
+.services-heading h2 em{font-style:normal;color:#bfb29a}
+.services-heading p{max-width:410px;color:#b4b2a8;margin:0;line-height:1.7}
+.services-list{display:grid;grid-template-columns:1fr 1fr;column-gap:36px;border-top:1px solid #847a5f52}
+.service-link{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:16px;align-items:center;color:#f0eee6;min-height:100px;padding:16px 4px;border-bottom:1px solid #847a5f38;transition:color .2s,background-color .2s}
+.service-link:hover{color:#f8e5bf;background:#d6c09709;text-decoration:none}
+.service-icon{display:grid;place-items:center;width:42px;height:42px;border:1px solid #aa9b7770;border-radius:12px;color:#decba7;background:#26251d99}
+.service-icon svg{width:25px;height:25px}.service-link strong,.service-link small{display:block}.service-link strong{font-size:1.05rem}.service-link small{margin-top:3px;color:#aaa99d;font-size:.78rem;line-height:1.45}.service-arrow{color:#dccaa5;font-size:1.2rem}
+.services-note{margin:26px 0 0;color:#a9a79b;font-size:.8rem}.services-note a{color:#e1d1af}#mes-services{scroll-margin-top:95px}
+@media(max-width:700px){.services-directory{padding-top:65px;padding-bottom:65px}.services-heading{grid-template-columns:1fr;gap:16px}.services-list{grid-template-columns:1fr}.service-link{min-height:86px}.services-heading h2{font-size:2.35rem}}
