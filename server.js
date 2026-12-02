@@ -14,6 +14,8 @@ const B = require('./booking');
 const Mail = require('./mail');
 const Payments = require('./payments');
 const Passport = require('./project-passport');
+const Quote = require('./quotes');
+const QuotePages = require('./quote-pages');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -660,10 +662,45 @@ app.post('/app/clients/:id/supprimer', requireAuth, (req, res) => {
 function docPage(req, res, title, kind) {
   const table = kind === 'devis' ? 'quotes' : 'invoices';
   const rows = db.prepare(`SELECT * FROM ${table} WHERE user_id = ? ORDER BY id DESC`).all(req.user.id);
-  appPage(req, res, title, `<h1>${title}</h1><p class="alert err">Brouillons indicatifs uniquement : documents non conformes à la facturation française, à ne pas émettre avant vérification et adaptation.</p>
-  <form method="POST" action="/app/${kind}/ajouter" class="card"><h3>Nouveau ${kind === 'devis' ? 'devis' : 'facture'}</h3><label>Titre<input name="title" required></label><label>Client (nom)<input name="client_name"></label><label>Lignes (une par ligne : description;quantité;prix)</label><textarea name="items" rows="4" placeholder="Prestation;1;100"></textarea><button class="btn btn-primary" type="submit">Créer</button></form>
-  ${rows.map(r => { const items = JSON.parse(r.items || '[]'); return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total : ${L.money(r.total)} · Statut interne : ${L.esc(r.status)}</p><ul>${items.map(i => `<li>${L.esc(i.d)} × ${i.q} = ${L.money(i.q * i.p)}</li>`).join('')}</ul><div class="cta-row"><a class="btn btn-ghost" href="/app/${kind}/${r.id}/telecharger">Télécharger</a><form method="POST" action="/app/${kind}/${r.id}/statut"><select name="status"><option ${r.status === 'brouillon' ? 'selected' : ''}>brouillon</option><option ${r.status === 'envoyé' ? 'selected' : ''}>envoyé</option><option ${r.status === 'accepté' ? 'selected' : ''}>accepté</option><option ${r.status === 'payé' ? 'selected' : ''}>payé</option></select><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div></div>`; }).join('') || '<p>Aucun document.</p>'}`);
+  const form = kind === 'devis'
+    ? `<p>Préparez un devis détaillé avec client, prestations, TVA et aperçu imprimable.</p><a class="btn btn-primary" href="/app/devis/nouveau">+ Préparer un devis</a>`
+    : `<form method="POST" action="/app/factures/ajouter" class="card"><h3>Nouvelle facture</h3><label>Titre<input name="title" required></label><label>Client (nom)<input name="client_name"></label><label>Lignes (une par ligne : description;quantité;prix)<textarea name="items" rows="4" placeholder="Prestation;1;100"></textarea></label><button class="btn btn-primary" type="submit">Créer un brouillon</button></form>`;
+  appPage(req, res, title, `<h1>${title}</h1><p class="alert err">Brouillons uniquement : documents à vérifier et adapter aux obligations applicables avant toute utilisation. Aucune signature, transmission ou facturation électronique n’est intégrée.</p>${form}
+  ${rows.map(r => { const items = JSON.parse(r.items || '[]'); const detailed=kind==='devis' && !!r.details_json; return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total ${detailed?'TTC':''} : ${L.money(r.total)} · Statut interne : ${L.esc(r.status)}</p>${detailed ? '<p class="muted">Statut déclaré manuellement : aucun envoi ni signature n’est effectué par la plateforme. Marquer envoyé ou accepté bloque toute modification de ce brouillon ; vous pouvez le dupliquer pour le corriger.</p>' : `<ul>${items.map(i => `<li>${L.esc(i.d)} × ${i.q} = ${L.money(i.q * i.p)}</li>`).join('')}</ul>`}<div class="cta-row">${detailed?`<a class="btn btn-ghost" href="/app/devis/${r.id}/apercu">Aperçu et impression</a>${r.status==='brouillon'?`<a class="btn btn-ghost" href="/app/devis/${r.id}/modifier">Modifier</a>`:''}<form method="POST" action="/app/devis/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form>`:`<a class="btn btn-ghost" href="/app/${kind}/${r.id}/telecharger">Télécharger</a>`}<form method="POST" action="/app/${kind}/${r.id}/statut"><label>Statut manuel<select name="status"><option ${r.status === 'brouillon' ? 'selected' : ''} ${detailed && r.status!=='brouillon'?'disabled':''}>brouillon</option><option ${r.status === 'envoyé' ? 'selected' : ''} ${detailed && r.status==='accepté'?'disabled':''}>envoyé</option><option ${r.status === 'accepté' ? 'selected' : ''}>accepté</option>${detailed?'':`<option ${r.status === 'payé' ? 'selected' : ''}>payé</option>`}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div></div>`; }).join('') || '<p>Aucun document.</p>'}`);
 }
+// Les nouveaux devis détaillés restent des brouillons : l'aperçu est privé et non certifié.
+app.get('/app/devis/nouveau', requireAuth, (req,res) => appPage(req,res,'Préparer un devis',QuotePages.form({name:req.user.name})));
+app.post('/app/devis/creer', requireAuth, (req,res) => {
+  let details; try { details=Quote.parse(req.body); } catch(e) { return res.status(400).send('Devis invalide : ' + L.esc(e.message)); }
+  const number='DV-'+crypto.randomBytes(8).toString('hex').toUpperCase();
+  const legacy=details.lines.map(l=>({d:l.description,q:Number(l.quantity),p:l.unit_price_cents/100}));
+  const row=db.prepare("INSERT INTO quotes (user_id,number,title,items,total,client_name,status,details_json) VALUES (?,?,?,?,?,?,'brouillon',?)").run(req.user.id,number,details.title,JSON.stringify(legacy),details.total_ttc_cents/100,details.client_name,JSON.stringify(details));
+  res.redirect(`/app/devis/${row.lastInsertRowid}/apercu`);
+});
+function detailedQuote(req,res,next) {
+  const row=db.prepare('SELECT * FROM quotes WHERE id=? AND user_id=?').get(req.params.id,req.user.id);
+  if (!row || !row.details_json) return res.status(404).send('Devis détaillé introuvable.');
+  try { req.quote=row; req.quoteDetails=JSON.parse(row.details_json); } catch { return res.status(500).send('Devis illisible.'); }
+  next();
+}
+app.get('/app/devis/:id/apercu',requireAuth,detailedQuote,(req,res)=>appPage(req,res,'Aperçu du devis',QuotePages.preview(req.quote,req.quoteDetails)));
+app.post('/app/devis/:id/dupliquer',requireAuth,detailedQuote,(req,res)=>{
+  const number='DV-'+crypto.randomBytes(8).toString('hex').toUpperCase();
+  const original=req.quote;
+  const row=db.prepare("INSERT INTO quotes (user_id,number,title,items,total,client_name,status,details_json) VALUES (?,?,?,?,?,?,'brouillon',?)").run(req.user.id,number,original.title,original.items,original.total,original.client_name,original.details_json);
+  res.redirect(`/app/devis/${row.lastInsertRowid}/modifier`);
+});
+app.get('/app/devis/:id/modifier',requireAuth,detailedQuote,(req,res)=>{
+  if (req.quote.status!=='brouillon') return res.status(409).send('Seuls les brouillons peuvent être modifiés.');
+  appPage(req,res,'Modifier un devis',QuotePages.form({details:req.quoteDetails,id:req.quote.id}));
+});
+app.post('/app/devis/:id/modifier',requireAuth,detailedQuote,(req,res)=>{
+  let details; try { details=Quote.parse(req.body); } catch(e) { return res.status(400).send('Devis invalide : ' + L.esc(e.message)); }
+  const legacy=details.lines.map(l=>({d:l.description,q:Number(l.quantity),p:l.unit_price_cents/100}));
+  const updated=db.prepare("UPDATE quotes SET title=?,items=?,total=?,client_name=?,details_json=? WHERE id=? AND user_id=? AND status='brouillon'").run(details.title,JSON.stringify(legacy),details.total_ttc_cents/100,details.client_name,JSON.stringify(details),req.quote.id,req.user.id);
+  if (!updated.changes) return res.status(409).send('Seuls les brouillons peuvent être modifiés.');
+  res.redirect(`/app/devis/${req.quote.id}/apercu`);
+});
 app.get('/app/devis', requireAuth, (req, res) => docPage(req, res, 'Devis', 'devis'));
 app.get('/app/factures', requireAuth, (req, res) => docPage(req, res, 'Factures', 'factures'));
 function addDoc(req, res, kind) {
@@ -682,6 +719,17 @@ app.post('/app/factures/ajouter', requireAuth, (req, res) => addDoc(req, res, 'f
 function docStatus(req, res, kind) {
   const table = kind === 'devis' ? 'quotes' : 'invoices';
   if (!['brouillon', 'envoyé', 'accepté', 'payé'].includes(req.body.status)) return res.status(400).send('Statut invalide.');
+  if (kind === 'devis') {
+    const doc=db.prepare('SELECT details_json,status FROM quotes WHERE id=? AND user_id=?').get(req.params.id,req.user.id);
+    if (!doc) return res.status(404).send('Introuvable.');
+    if (doc.details_json) {
+      const allowed={brouillon:['brouillon','envoyé','accepté'],envoyé:['envoyé','accepté'],accepté:['accepté']};
+      if (!allowed[doc.status]?.includes(req.body.status)) return res.status(409).send('Statut non disponible. Dupliquez le devis pour le modifier.');
+      const result=db.prepare('UPDATE quotes SET status=? WHERE id=? AND user_id=? AND status=?').run(req.body.status,req.params.id,req.user.id,doc.status);
+      if (!result.changes) return res.status(409).send('Le devis a changé. Rechargez la page.');
+      return res.redirect('/app/devis');
+    }
+  }
   db.prepare(`UPDATE ${table} SET status = ? WHERE id = ? AND user_id = ?`).run(req.body.status, req.params.id, req.user.id);
   res.redirect(`/app/${kind}`);
 }
@@ -691,6 +739,7 @@ function docDownload(req, res, kind) {
   const table = kind === 'devis' ? 'quotes' : 'invoices';
   const r = db.prepare(`SELECT * FROM ${table} WHERE id = ? AND user_id = ?`).get(req.params.id, req.user.id);
   if (!r) return res.status(404).send('Introuvable.');
+  if (kind === 'devis' && r.details_json) return res.redirect(`/app/devis/${r.id}/apercu`);
   const items = JSON.parse(r.items || '[]');
   const txt = `BROUILLON NON CONFORME — ${kind === 'devis' ? 'DEVIS' : 'FACTURE'} ${r.number}\n${r.title}\nClient : ${r.client_name || 'non renseigné'}\n\n${items.map(i => `- ${i.d} x${i.q} = ${(i.q * i.p).toFixed(2)} EUR`).join('\n')}\n\nTotal : ${r.total.toFixed(2)} EUR\nStatut : ${r.status}\n\nDocument généré par PlateformePro. Vérifiez vos obligations comptables avant émission définitive.`;
   res.set('Content-Type', 'text/plain; charset=utf-8');

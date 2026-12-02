@@ -225,6 +225,10 @@ for (const table of ['quotes', 'invoices']) {
   if (!columns.some(c => c.name === 'client_name')) db.exec(`ALTER TABLE ${table} ADD COLUMN client_name TEXT NOT NULL DEFAULT ''`);
 }
 
+// Les devis détaillés conservent un instantané ; les anciens restent inchangés.
+const quoteColumns = new Set(db.prepare('PRAGMA table_info(quotes)').all().map(c => c.name));
+if (!quoteColumns.has('details_json')) db.exec("ALTER TABLE quotes ADD COLUMN details_json TEXT NOT NULL DEFAULT ''");
+
 // Suivi commercial sans toucher aux fiches existantes ni envoyer de relance automatique.
 const clientColumns = new Set(db.prepare('PRAGMA table_info(clients)').all().map(c => c.name));
 for (const column of ['next_action', 'followup_date']) {

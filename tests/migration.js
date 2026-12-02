@@ -22,6 +22,8 @@ try {
   const { db } = require('../db');
   assert.equal(db.prepare('SELECT title FROM quotes WHERE id = 1').get().title, 'Ancien devis');
   assert.ok(db.prepare('PRAGMA table_info(quotes)').all().some(c=>c.name==='client_name'));
+  assert.ok(db.prepare('PRAGMA table_info(quotes)').all().some(c=>c.name==='details_json'));
+  assert.equal(db.prepare('SELECT details_json FROM quotes WHERE id=1').get().details_json,'');
   assert.equal(db.prepare('SELECT is_guest FROM users WHERE id = 42').get().is_guest,0);
   const oldClient=db.prepare('SELECT * FROM clients WHERE id = 7').get();
   assert.equal(oldClient.name,'Contact historique');assert.equal(oldClient.next_action,'');assert.equal(oldClient.followup_date,'');
