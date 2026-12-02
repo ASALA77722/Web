@@ -228,6 +228,15 @@ for (const table of ['quotes', 'invoices']) {
 // Les devis détaillés conservent un instantané ; les anciens restent inchangés.
 const quoteColumns = new Set(db.prepare('PRAGMA table_info(quotes)').all().map(c => c.name));
 if (!quoteColumns.has('details_json')) db.exec("ALTER TABLE quotes ADD COLUMN details_json TEXT NOT NULL DEFAULT ''");
+// Lien privé révocable : seul un condensat du secret est conservé, avec l'instantané partagé.
+db.exec(`CREATE TABLE IF NOT EXISTS quote_shares (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, quote_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE, snapshot TEXT NOT NULL, created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL, revoked_at TEXT NOT NULL DEFAULT '',
+  response_name TEXT NOT NULL DEFAULT '', responded_at TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS quote_one_unrevoked_share ON quote_shares(quote_id) WHERE revoked_at = '';
+CREATE INDEX IF NOT EXISTS quote_shares_owner ON quote_shares(user_id, quote_id);`);
 
 // Suivi commercial sans toucher aux fiches existantes ni envoyer de relance automatique.
 const clientColumns = new Set(db.prepare('PRAGMA table_info(clients)').all().map(c => c.name));

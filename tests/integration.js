@@ -138,6 +138,35 @@ const net = require('node:net');
     assert.equal((await a.post(`/app/devis/${quoteId}/statut`,{status:'payé'})).status,409);assert.equal((await a.post(`/app/devis/${quoteId}/statut`,{status:'envoyé'})).status,302);
     assert.equal((await a.post(`/app/devis/${quoteId}/modifier`,draft)).status,409);assert.equal((await a.post(`/app/devis/${quoteId}/statut`,{status:'brouillon'})).status,409);assert.ok((await a.get(created.location)).text.includes('300,00 €'));
     assert.equal((await b.post(`/app/devis/${quoteId}/dupliquer`,{})).status,404);const copied=await a.post(`/app/devis/${quoteId}/dupliquer`,{});assert.equal(copied.status,302);assert.match(copied.location,/\/modifier$/);assert.notEqual(copied.location,`/app/devis/${quoteId}/modifier`);assert.ok((await a.get(copied.location)).text.includes('Conseil'));assert.equal((await a.post(`/app/devis/${quoteId}/statut`,{status:'accepté'})).status,302);assert.equal((await a.post(`/app/devis/${quoteId}/statut`,{status:'envoyé'})).status,409);
+    // Partage avec jeton secret, instantané verrouillé, révocation et accord déclaré.
+    const sharedDraft={...draft,issue_date:'2026-01-01',valid_until:'2099-12-31'};
+    const shareQuote=await a.post('/app/devis/creer',sharedDraft);const sharedId=shareQuote.location.split('/')[3];
+    assert.equal((await b.get(`/app/devis/${sharedId}/partage`)).status,404);
+    assert.equal((await b.post(`/app/devis/${sharedId}/partage`,{})).status,404);
+    let made=await a.post(`/app/devis/${sharedId}/partage`,{});assert.equal(made.status,200);assert.equal(made.headers.get('referrer-policy'),'strict-origin');
+    let link=made.text.match(/href="(\/proposition\/[a-f0-9]{64})"/)[1];assert.ok(link);assert.equal((await a.post(`/app/devis/${sharedId}/partage`,{})).status,409);
+    assert.equal((await a.get(`/app/devis/${sharedId}/modifier`)).status,409);assert.equal((await a.post(`/app/devis/${sharedId}/modifier`,{...sharedDraft,line_price:'1'})).status,409);
+    const external=await anon.get(link);assert.equal(external.status,200);assert.ok(external.text.includes('240,00 €'));assert.ok(external.text.includes('Brouillon')||external.text.includes('BROUILLON'));assert.equal(external.headers.get('referrer-policy'),'strict-origin');assert.equal(external.headers.get('x-robots-tag'),'noindex, nofollow, noarchive');assert.equal(external.headers.get('cache-control'),'no-store');assert.equal(external.headers.get('set-cookie'),null);
+    assert.equal((await anon.post(link+'/repondre',{name:'Personne'})).status,400);
+    assert.equal((await anon.post(link+'/repondre',{name:'Malveillant',confirmation:'oui'},'http://evil.invalid')).status,403);
+    const storedShare=new DatabaseSync(path.join(dir,'test.db'));let shareRow=storedShare.prepare('SELECT * FROM quote_shares WHERE quote_id=?').get(sharedId);assert.notEqual(shareRow.token_hash,link.split('/').pop());assert.ok(!shareRow.snapshot.includes(link.split('/').pop()));assert.ok(Date.parse(shareRow.expires_at)-Date.parse(shareRow.created_at)<=30*24*60*60*1000);
+    assert.equal((await b.post(`/app/devis/${sharedId}/partage/${shareRow.id}/revoquer`,{})).status,404);
+    assert.equal((await a.post(`/app/devis/${sharedId}/partage/${shareRow.id}/revoquer`,{})).status,302);assert.equal((await anon.get(link)).status,404);
+    assert.equal((await a.post(`/app/devis/${sharedId}/modifier`,{...sharedDraft,line_price:'125'})).status,302);
+    made=await a.post(`/app/devis/${sharedId}/partage`,{});assert.equal(made.status,200);const newLink=made.text.match(/href="(\/proposition\/[a-f0-9]{64})"/)[1];assert.notEqual(newLink,link);assert.ok((await anon.get(newLink)).text.includes('300,00 €'));
+    const answers=await Promise.all([anon.post(newLink+'/repondre',{name:'Client <exemple>',confirmation:'oui'}),anon.post(newLink+'/repondre',{name:'Autre',confirmation:'oui'})]);assert.deepEqual(answers.map(x=>x.status).sort(),[302,409]);
+    const receipt=await anon.get(newLink);assert.ok(receipt.text.includes('Réponse enregistrée'));assert.ok(!receipt.text.includes('name="confirmation"'));assert.ok((await a.get(`/app/devis/${sharedId}/partage`)).text.includes('Accord déclaré'));
+    const exportShared=JSON.parse((await a.get('/app/parametres/export')).text).quote_shares;assert.equal(exportShared.length,2);assert.ok(exportShared.every(x=>!('token_hash' in x)));assert.ok(!JSON.stringify(exportShared).includes(newLink.split('/').pop()));
+    shareRow=storedShare.prepare("SELECT * FROM quote_shares WHERE quote_id=? AND responded_at!=''").get(sharedId);assert.ok(shareRow);assert.equal(storedShare.prepare('SELECT status FROM quotes WHERE id=?').get(sharedId).status,'accepté');storedShare.close();
+    // Expiration côté serveur ; création d'un nouveau lien et suppression du compte.
+    const bQuote=await b.post('/app/devis/creer',sharedDraft),bId=bQuote.location.split('/')[3];
+    const bShare=await b.post(`/app/devis/${bId}/partage`,{}),bLink=bShare.text.match(/href="(\/proposition\/[a-f0-9]{64})"/)[1];
+    const expireDb=new DatabaseSync(path.join(dir,'test.db'));expireDb.prepare("UPDATE quote_shares SET expires_at='2000-01-01T00:00:00.000Z' WHERE quote_id=?").run(bId);expireDb.close();
+    assert.equal((await anon.get(bLink)).status,404);assert.equal((await anon.post(bLink+'/repondre',{name:'Client',confirmation:'oui'})).status,404);
+    assert.equal((await b.get(`/app/devis/${bId}/modifier`)).status,200);
+    const bAgain=await b.post(`/app/devis/${bId}/partage`,{});assert.equal(bAgain.status,200);const bLinkActive=bAgain.text.match(/href="(\/proposition\/[a-f0-9]{64})"/)[1];
+
+
 
     assert.equal((await a.post('/app/reservations/ajouter',{service:'Coupe',client_name:'Marie',date:'2027-01-01',time:'10:00'})).status,302);
     const bookingSettings = await a.get('/app/reservations/disponibilites');assert.equal(bookingSettings.status,200);
@@ -200,6 +229,7 @@ const net = require('node:net');
     assert.equal((await b.get('/app')).status,302);
     assert.equal((await b.post('/connexion',{email:'b@example.fr',password:'password123'})).location,'/app');
     assert.equal((await b.post('/app/parametres/supprimer-compte',{password:'password123'})).status,302);
+    assert.equal((await anon.get(bLinkActive)).status,404);
     assert.equal((await b.get('/app')).status,302);
 
     assert.equal((await a.post('/app/abonnement/credits',{pack:'1000',price:'0'})).status,503);

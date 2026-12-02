@@ -16,6 +16,7 @@ const Payments = require('./payments');
 const Passport = require('./project-passport');
 const Quote = require('./quotes');
 const QuotePages = require('./quote-pages');
+const QuoteSharing = require('./quote-sharing');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -662,11 +663,12 @@ app.post('/app/clients/:id/supprimer', requireAuth, (req, res) => {
 function docPage(req, res, title, kind) {
   const table = kind === 'devis' ? 'quotes' : 'invoices';
   const rows = db.prepare(`SELECT * FROM ${table} WHERE user_id = ? ORDER BY id DESC`).all(req.user.id);
+  const activeShares = kind === 'devis' ? new Set(db.prepare("SELECT quote_id FROM quote_shares WHERE user_id=? AND revoked_at='' AND expires_at>?").all(req.user.id,new Date().toISOString()).map(x=>x.quote_id)) : new Set();
   const form = kind === 'devis'
     ? `<p>Préparez un devis détaillé avec client, prestations, TVA et aperçu imprimable.</p><a class="btn btn-primary" href="/app/devis/nouveau">+ Préparer un devis</a>`
     : `<form method="POST" action="/app/factures/ajouter" class="card"><h3>Nouvelle facture</h3><label>Titre<input name="title" required></label><label>Client (nom)<input name="client_name"></label><label>Lignes (une par ligne : description;quantité;prix)<textarea name="items" rows="4" placeholder="Prestation;1;100"></textarea></label><button class="btn btn-primary" type="submit">Créer un brouillon</button></form>`;
-  appPage(req, res, title, `<h1>${title}</h1><p class="alert err">Brouillons uniquement : documents à vérifier et adapter aux obligations applicables avant toute utilisation. Aucune signature, transmission ou facturation électronique n’est intégrée.</p>${form}
-  ${rows.map(r => { const items = JSON.parse(r.items || '[]'); const detailed=kind==='devis' && !!r.details_json; return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total ${detailed?'TTC':''} : ${L.money(r.total)} · Statut interne : ${L.esc(r.status)}</p>${detailed ? '<p class="muted">Statut déclaré manuellement : aucun envoi ni signature n’est effectué par la plateforme. Marquer envoyé ou accepté bloque toute modification de ce brouillon ; vous pouvez le dupliquer pour le corriger.</p>' : `<ul>${items.map(i => `<li>${L.esc(i.d)} × ${i.q} = ${L.money(i.q * i.p)}</li>`).join('')}</ul>`}<div class="cta-row">${detailed?`<a class="btn btn-ghost" href="/app/devis/${r.id}/apercu">Aperçu et impression</a>${r.status==='brouillon'?`<a class="btn btn-ghost" href="/app/devis/${r.id}/modifier">Modifier</a>`:''}<form method="POST" action="/app/devis/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form>`:`<a class="btn btn-ghost" href="/app/${kind}/${r.id}/telecharger">Télécharger</a>`}<form method="POST" action="/app/${kind}/${r.id}/statut"><label>Statut manuel<select name="status"><option ${r.status === 'brouillon' ? 'selected' : ''} ${detailed && r.status!=='brouillon'?'disabled':''}>brouillon</option><option ${r.status === 'envoyé' ? 'selected' : ''} ${detailed && r.status==='accepté'?'disabled':''}>envoyé</option><option ${r.status === 'accepté' ? 'selected' : ''}>accepté</option>${detailed?'':`<option ${r.status === 'payé' ? 'selected' : ''}>payé</option>`}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div></div>`; }).join('') || '<p>Aucun document.</p>'}`);
+  appPage(req, res, title, `<h1>${title}</h1><p class="alert err">Brouillons uniquement : documents à vérifier et adapter aux obligations applicables avant toute utilisation. Aucun envoi automatique, service de signature certifiée ou facturation électronique n’est intégré.</p>${form}
+  ${rows.map(r => { const items = JSON.parse(r.items || '[]'); const detailed=kind==='devis' && !!r.details_json; const linked=activeShares.has(r.id); return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total ${detailed?'TTC':''} : ${L.money(r.total)} · Statut interne : ${L.esc(r.status)}</p>${detailed ? '<p class="muted">Statut interne, manuel ou mis à jour après réponse par lien : aucune identité n’est vérifiée et aucun envoi automatique n’est effectué. Marquer envoyé ou accepté bloque toute modification ; vous pouvez dupliquer.</p>' : `<ul>${items.map(i => `<li>${L.esc(i.d)} × ${i.q} = ${L.money(i.q * i.p)}</li>`).join('')}</ul>`}<div class="cta-row">${detailed?`<a class="btn btn-ghost" href="/app/devis/${r.id}/apercu">Aperçu et impression</a><a class="btn btn-ghost" href="/app/devis/${r.id}/partage">Partage et réponses</a>${r.status==='brouillon'&&!linked?`<a class="btn btn-ghost" href="/app/devis/${r.id}/modifier">Modifier</a>`:linked?'<span class="muted">Devis verrouillé : lien actif.</span>':''}<form method="POST" action="/app/devis/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form>`:`<a class="btn btn-ghost" href="/app/${kind}/${r.id}/telecharger">Télécharger</a>`}<form method="POST" action="/app/${kind}/${r.id}/statut"><label>Statut manuel<select name="status"><option ${r.status === 'brouillon' ? 'selected' : ''} ${detailed && r.status!=='brouillon'?'disabled':''}>brouillon</option><option ${r.status === 'envoyé' ? 'selected' : ''} ${detailed && r.status==='accepté'?'disabled':''}>envoyé</option><option ${r.status === 'accepté' ? 'selected' : ''}>accepté</option>${detailed?'':`<option ${r.status === 'payé' ? 'selected' : ''}>payé</option>`}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div></div>`; }).join('') || '<p>Aucun document.</p>'}`);
 }
 // Les nouveaux devis détaillés restent des brouillons : l'aperçu est privé et non certifié.
 app.get('/app/devis/nouveau', requireAuth, (req,res) => appPage(req,res,'Préparer un devis',QuotePages.form({name:req.user.name})));
@@ -691,15 +693,51 @@ app.post('/app/devis/:id/dupliquer',requireAuth,detailedQuote,(req,res)=>{
   res.redirect(`/app/devis/${row.lastInsertRowid}/modifier`);
 });
 app.get('/app/devis/:id/modifier',requireAuth,detailedQuote,(req,res)=>{
-  if (req.quote.status!=='brouillon') return res.status(409).send('Seuls les brouillons peuvent être modifiés.');
+  if (req.quote.status!=='brouillon' || QuoteSharing.list(req.quote.id,req.user.id).some(x=>!x.revoked_at && x.expires_at>new Date().toISOString())) return res.status(409).send('Le devis est verrouillé. Révoquez son lien actif avant modification ou dupliquez-le.');
   appPage(req,res,'Modifier un devis',QuotePages.form({details:req.quoteDetails,id:req.quote.id}));
 });
 app.post('/app/devis/:id/modifier',requireAuth,detailedQuote,(req,res)=>{
   let details; try { details=Quote.parse(req.body); } catch(e) { return res.status(400).send('Devis invalide : ' + L.esc(e.message)); }
   const legacy=details.lines.map(l=>({d:l.description,q:Number(l.quantity),p:l.unit_price_cents/100}));
-  const updated=db.prepare("UPDATE quotes SET title=?,items=?,total=?,client_name=?,details_json=? WHERE id=? AND user_id=? AND status='brouillon'").run(details.title,JSON.stringify(legacy),details.total_ttc_cents/100,details.client_name,JSON.stringify(details),req.quote.id,req.user.id);
-  if (!updated.changes) return res.status(409).send('Seuls les brouillons peuvent être modifiés.');
+  const updated=db.prepare("UPDATE quotes SET title=?,items=?,total=?,client_name=?,details_json=? WHERE id=? AND user_id=? AND status='brouillon' AND NOT EXISTS (SELECT 1 FROM quote_shares s WHERE s.quote_id=quotes.id AND s.revoked_at='' AND s.expires_at>?)").run(details.title,JSON.stringify(legacy),details.total_ttc_cents/100,details.client_name,JSON.stringify(details),req.quote.id,req.user.id,new Date().toISOString());
+  if (!updated.changes) return res.status(409).send('Le devis est verrouillé ou a changé. Rechargez la page.');
   res.redirect(`/app/devis/${req.quote.id}/apercu`);
+});
+// Les liens sont communiqués manuellement. Leur secret n'est jamais stocké en clair.
+app.get('/app/devis/:id/partage',requireAuth,detailedQuote,(req,res)=>{
+  const shares=QuoteSharing.list(req.quote.id,req.user.id), now=new Date().toISOString();
+  const active=shares.some(x=>!x.revoked_at && x.expires_at>now);
+  const entries=shares.map(x=>`<li>Créé : ${L.esc(x.created_at)} · expiration : ${L.esc(x.expires_at)} · ${x.revoked_at?'révoqué':x.expires_at<=now?'expiré':'actif'}${x.responded_at?`<br>Accord déclaré par ${L.esc(x.response_name)} le ${L.esc(x.responded_at)} (UTC). Identité non vérifiée.`:'<br>Aucune réponse enregistrée.'}${!x.revoked_at?`<form method="POST" action="/app/devis/${req.quote.id}/partage/${x.id}/revoquer"><button class="btn" type="submit">Révoquer ce lien</button></form>`:''}</li>`).join('');
+  const canShare=req.quote.status==='brouillon'&&!active;
+  appPage(req,res,'Partager un devis',`<section class="wrap narrow"><a href="/app/devis">← Retour aux devis</a><h1>Partage du devis</h1><p>${L.esc(req.quote.number)} — ${L.esc(req.quote.title)}</p><p class="alert err">Fonction expérimentale : ce lien donne accès au devis à toute personne qui le possède. La réponse ne vérifie pas l’identité et n’est pas une signature électronique certifiée. Avant utilisation, vérifiez les obligations de votre activité et protégez les données.</p><p>La plateforme n’envoie aucun message. Le lien confidentiel s’affiche une seule fois, après création, et expire à la date de validité du devis ou après 30 jours maximum (UTC). Le devis est verrouillé pendant que le lien est actif : révoquez-le avant modification. Le lien est confidentiel : transmettez-le seulement au destinataire prévu, par un canal sûr et en HTTPS.</p>${process.env.DEMO_EPHEMERAL==='true'?'<p class="alert err">Démo temporaire : utilisez uniquement des données fictives. Les liens et réponses peuvent disparaître.</p>':''}${canShare?`<form method="POST" action="/app/devis/${req.quote.id}/partage"><button class="btn btn-primary">Créer un lien confidentiel</button></form>`:'<p>Pour créer un lien, utilisez un brouillon non partagé ; si nécessaire, révoquez le lien actif ou dupliquez le devis.</p>'}<h2>Historique des liens</h2><ul>${entries || '<li>Aucun lien créé.</li>'}</ul></section>`);
+});
+app.post('/app/devis/:id/partage',requireAuth,detailedQuote,(req,res)=>{
+  try {
+    const share=QuoteSharing.create(req.quote.id,req.user.id), url='/proposition/'+share.token;
+    res.set('Referrer-Policy','strict-origin');
+    appPage(req,res,'Lien confidentiel',`<section class="wrap narrow"><h1>Lien confidentiel créé</h1><p>Ce lien donne accès aux informations du devis à toute personne qui le possède. Il ne sera plus affiché après avoir quitté cette page. Ouvrez-le puis copiez l’adresse depuis votre navigateur pour la transmettre par votre propre moyen.</p><p>Expiration : ${L.esc(share.expires)} (UTC). Aucun message n’a été envoyé.</p><p><a class="btn btn-primary" href="${L.esc(url)}" target="_blank" rel="noopener noreferrer">Ouvrir le lien à copier ↗</a></p><a href="/app/devis/${req.quote.id}/partage">Revenir au suivi et révoquer le lien si nécessaire</a></section>`);
+  } catch(e) { res.status(e.status || 500).send(e.status ? L.esc(e.message) : 'Impossible de créer le lien.'); }
+});
+app.post('/app/devis/:id/partage/:shareId/revoquer',requireAuth,detailedQuote,(req,res)=>{
+  try { QuoteSharing.revoke(req.quote.id,req.user.id,req.params.shareId);res.redirect(`/app/devis/${req.quote.id}/partage`); }
+  catch(e) { res.status(e.status || 500).send(e.status ? L.esc(e.message) : 'Impossible de révoquer le lien.'); }
+});
+function publicQuote(req,res,next) {
+  res.set('Referrer-Policy','strict-origin');res.set('X-Robots-Tag','noindex, nofollow, noarchive');
+  const share=QuoteSharing.get(req.params.token);
+  if (!share) return res.status(404).send('Lien indisponible ou expiré.');
+  req.sharedQuote=share;next();
+}
+app.get('/proposition/:token',rateLimit,publicQuote,(req,res)=>{
+  const share=req.sharedQuote;
+  const response=share.responded_at
+    ? `<div class="card quote-response"><h2>Réponse enregistrée</h2><p>Accord déclaré par ${L.esc(share.response_name)} le ${L.esc(share.responded_at)} (UTC). L’identité du déclarant n’a pas été vérifiée. Ce n’est pas une signature électronique certifiée.</p></div>`
+    : `<form class="card quote-response" method="POST" action="/proposition/${L.esc(req.params.token)}/repondre"><h2>Répondre à ce devis</h2><p>Vous pouvez indiquer votre accord sur le document ci-dessus. Cet accord peut avoir des conséquences contractuelles. L’identité n’est pas vérifiée et ce procédé n’est pas une signature électronique certifiée.</p><label>Votre nom complet<input name="name" maxlength="160" required autocomplete="name"></label><label class="check"><input type="checkbox" name="confirmation" value="oui" required> Je déclare avoir pris connaissance de ce devis et indique mon accord.</label><button class="btn btn-primary" type="submit">Enregistrer mon accord</button><p class="muted">Aucun paiement n’est effectué. Pour une question ou une modification, contactez directement le professionnel.</p></form>`;
+  page(req,res,'Devis partagé',`<section class="wrap narrow"><p class="alert err quote-public-warning">Document transmis à titre expérimental : vérifiez son contenu et les modalités avec le professionnel. Le document reste un brouillon non certifié.</p>${QuotePages.preview({number:share.document.number},share.document.details,{shared:true})}${response}</section>`);
+});
+app.post('/proposition/:token/repondre',rateLimit,publicQuote,(req,res)=>{
+  try { QuoteSharing.respond(req.params.token,req.body.name,req.body.confirmation);res.redirect(`/proposition/${req.params.token}`); }
+  catch(e) { res.status(e.status || 500).send(e.status ? L.esc(e.message) : 'Impossible d’enregistrer la réponse.'); }
 });
 app.get('/app/devis', requireAuth, (req, res) => docPage(req, res, 'Devis', 'devis'));
 app.get('/app/factures', requireAuth, (req, res) => docPage(req, res, 'Factures', 'factures'));
@@ -1000,6 +1038,7 @@ app.get('/app/parametres/export', requireAuth, (req, res) => {
   const account = db.prepare('SELECT id, email, name, company, role, plan, credits, created_at FROM users WHERE id = ?').get(uid);
   const data = { exporte_le: new Date().toISOString(), compte: account };
   for (const table of ['projects', 'clients', 'quotes', 'invoices', 'mgmt_projects', 'reservations', 'products', 'orders', 'purchases', 'documents', 'support_tickets', 'credit_tx', 'referrals']) data[table] = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).all(uid);
+  data.quote_shares = db.prepare('SELECT id,quote_id,snapshot,created_at,expires_at,revoked_at,response_name,responded_at FROM quote_shares WHERE user_id=?').all(uid);
   data.test_payment_offers = db.prepare('SELECT * FROM test_payment_offers WHERE user_id = ?').all(uid);
   data.test_payment_sessions = db.prepare('SELECT s.* FROM test_payment_sessions s JOIN test_payment_offers o ON s.offer_id=o.id WHERE o.user_id=?').all(uid);
   data.audit_events = db.prepare('SELECT * FROM audit_events WHERE user_id = ? ORDER BY id').all(uid);
@@ -1055,6 +1094,7 @@ app.post('/app/parametres/supprimer-compte', requireAuth, (req, res) => {
     db.prepare('DELETE FROM site_sections WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
     db.prepare('DELETE FROM ticket_messages WHERE ticket_id IN (SELECT id FROM support_tickets WHERE user_id = ?)').run(uid);
     db.prepare('DELETE FROM tasks WHERE project_id IN (SELECT id FROM mgmt_projects WHERE user_id = ?)').run(uid);
+    db.prepare('DELETE FROM quote_shares WHERE user_id = ?').run(uid);
     for (const t of ['projects', 'clients', 'quotes', 'invoices', 'mgmt_projects', 'reservations', 'products', 'orders', 'purchases', 'documents', 'support_tickets', 'credit_tx', 'referrals']) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(uid);
     db.prepare('DELETE FROM users WHERE id = ?').run(uid);
