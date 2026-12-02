@@ -86,3 +86,11 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 .quote-live #quoteLiveStatus{min-height:4.5em}.quote-live #quoteLiveTotals[hidden]{display:flex!important;visibility:hidden}
 /* Profil facultatif propre aux devis. */
 .quote-profile-clear{border-top:1px solid #4c4a3e;margin:30px 0;padding-top:12px}.quote-profile-clear .btn{margin-bottom:8px}
+/* Formulaires compacts et actions en ligne sur l’espace de travail. */
+.inline-action-form{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0}
+.inline-action-form label{margin:0;flex:0 1 auto}
+.inline-action-form input[type=number]{width:110px}
+.search-two{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+.search-two label{min-width:0}
+.search-two input,.search-two select{width:100%}
+@media(max-width:700px){.search-two{grid-template-columns:1fr}.inline-action-form{width:100%}.inline-action-form label{width:100%}.inline-action-form input[type=number]{width:100%}}

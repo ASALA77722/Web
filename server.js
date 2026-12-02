@@ -22,6 +22,7 @@ const QuoteProfile = require('./quote-profile');
 const Invoice = require('./invoices');
 const InvoicePages = require('./invoice-pages');
 const ReservationList = require('./reservation-list');
+const W = require('./workspace-list');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -579,9 +580,35 @@ for (const [action, dir] of [['annuler', -1], ['retablir', 1]]) {
 }
 // Gestion des projets internes, distincte des demandes de site.
 app.get('/app/gestion-projets', requireAuth, (req, res) => {
-  const projects = db.prepare('SELECT * FROM mgmt_projects WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  const tasks = db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY id DESC');
-  appPage(req, res, 'Projets et tâches', `<h1>Projets et tâches</h1><form method="POST" action="/app/gestion-projets/ajouter" class="card"><h2>Nouveau projet</h2><label>Nom<input name="name" maxlength="120" required></label><label>Échéance<input type="date" name="deadline"></label><button class="btn btn-primary">Créer</button></form>${projects.map(p => `<div class="card"><h2>${L.esc(p.name)}</h2><p>Échéance : ${L.esc(p.deadline || 'non définie')} · ${L.esc(p.status)}</p><form method="POST" action="/app/gestion-projets/${p.id}/statut"><label>Statut<select name="status">${['en cours', 'en attente', 'terminé'].map(x=>`<option ${p.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn">Enregistrer le statut</button></form><h3>Tâches</h3>${tasks.all(p.id).map(t=>`<div class="card"><p>${t.done ? '✓' : '○'} ${L.esc(t.title)} · Échéance : ${L.esc(t.due || 'non définie')}</p><form method="POST" action="/app/gestion-projets/${p.id}/taches/${t.id}/basculer"><button class="btn">${t.done ? 'Marquer à faire' : 'Marquer terminée'}</button></form><form method="POST" action="/app/gestion-projets/${p.id}/taches/${t.id}/supprimer" onsubmit="return confirm('Supprimer cette tâche ?')"><button class="btn btn-danger">Supprimer la tâche</button></form></div>`).join('') || '<p>Aucune tâche.</p>'}<form method="POST" action="/app/gestion-projets/${p.id}/taches"><label>Nouvelle tâche<input name="title" maxlength="200" required></label><label>Échéance<input type="date" name="due"></label><button class="btn">Ajouter la tâche</button></form><form method="POST" action="/app/gestion-projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet et ses tâches ?')"><button class="btn btn-danger">Supprimer le projet</button></form></div>`).join('') || '<p>Aucun projet.</p>'}`);
+  let filters;
+  try { filters = W.parseFilters(req.query, { status: W.MGMT_STATUSES }); }
+  catch { return res.status(400).send('Filtres de projets invalides.'); }
+  const today = new Date().toISOString().slice(0, 10);
+  const all = db.prepare('SELECT * FROM mgmt_projects WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const taskStmt = db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY id DESC');
+  const enriched = all.map(p => ({ ...p, tasks: taskStmt.all(p.id) }));
+  const qNorm = W.normalize(filters.q);
+  const found = enriched.filter(p => (!filters.status || p.status === filters.status) && (!qNorm || W.normalize(p.name).includes(qNorm) || p.tasks.some(t => W.normalize(t.title).includes(qNorm))));
+  const result = W.paginate(found, filters.page, all.length);
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/app/gestion-projets?' + new URLSearchParams({ q: filters.q, status: filters.status, page: String(n) }).toString();
+  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de projets">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
+  appPage(req, res, 'Projets et tâches', `<h1>Projets et tâches</h1><p class="muted">Suivi interne manuel. Dates en UTC ; aucun rappel automatique.</p>
+  <form method="POST" action="/app/gestion-projets/ajouter" class="card"><h2>Nouveau projet</h2><label>Nom<input name="name" maxlength="120" required></label><label>Échéance (UTC, facultatif)<input type="date" name="deadline"></label><button class="btn btn-primary" type="submit">Créer</button></form>
+  <form method="GET" action="/app/gestion-projets" class="card quote-search"><div><span class="section-index">VOTRE SUIVI</span><h2>Retrouver un projet ou une tâche</h2></div><div class="search-two"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Nom du projet ou d’une tâche"></label><label>Statut<select name="status">${option('', 'Tous', filters.status)}${W.MGMT_STATUSES.map(x => option(x, x, filters.status)).join('')}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/gestion-projets">Effacer les filtres</a></div><p role="status">${result.count} projet(s) sur ${result.total} · page ${result.page} / ${result.pages}</p></form>
+  ${result.rows.map(p => {
+    const doneCount = p.tasks.filter(t => t.done).length;
+    const overdue = p.deadline && W.isRealDate(p.deadline) && p.deadline < today && p.status !== 'terminé';
+    return `<div class="card"><h2>${L.esc(p.name)}</h2><p>Échéance : ${L.esc(p.deadline ? frDate(p.deadline) + ' (UTC)' : 'non définie')}${overdue ? ' — en retard' : ''} · Statut : ${L.esc(p.status)} · Avancement : ${doneCount} / ${p.tasks.length} tâche(s)</p>
+    <details><summary>Modifier le projet</summary><form method="POST" action="/app/gestion-projets/${p.id}/modifier"><label>Nom<input name="name" maxlength="120" value="${L.esc(p.name)}" required></label><label>Échéance (UTC)<input type="date" name="deadline" value="${L.esc(p.deadline)}"></label><button class="btn">Enregistrer</button></form></details>
+    <form method="POST" action="/app/gestion-projets/${p.id}/statut" class="inline-action-form"><label>Statut<select name="status">${W.MGMT_STATUSES.map(x => `<option ${p.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn" type="submit">Enregistrer le statut</button></form>
+    <h3>Tâches</h3>${p.tasks.map(t => {
+      const taskOverdue = !t.done && t.due && W.isRealDate(t.due) && t.due < today;
+      return `<div class="card"><p>${t.done ? '✓' : '○'} ${L.esc(t.title)} · Échéance : ${L.esc(t.due ? frDate(t.due) + ' (UTC)' : 'non définie')}${taskOverdue ? ' — en retard' : ''}</p><details><summary>Modifier la tâche</summary><form method="POST" action="/app/gestion-projets/${p.id}/taches/${t.id}/modifier"><label>Titre<input name="title" maxlength="200" value="${L.esc(t.title)}" required></label><label>Échéance (UTC)<input type="date" name="due" value="${L.esc(t.due)}"></label><button class="btn">Enregistrer</button></form></details><div class="cta-row"><form method="POST" action="/app/gestion-projets/${p.id}/taches/${t.id}/basculer"><button class="btn" type="submit">${t.done ? 'Marquer à faire' : 'Marquer terminée'}</button></form><form method="POST" action="/app/gestion-projets/${p.id}/taches/${t.id}/supprimer" onsubmit="return confirm('Supprimer cette tâche ?')"><button class="btn btn-danger" type="submit">Supprimer la tâche</button></form></div></div>`;
+    }).join('') || '<p>Aucune tâche.</p>'}
+    <form method="POST" action="/app/gestion-projets/${p.id}/taches"><label>Nouvelle tâche<input name="title" maxlength="200" required></label><label>Échéance (UTC, facultatif)<input type="date" name="due"></label><button class="btn" type="submit">Ajouter la tâche</button></form>
+    <form method="POST" action="/app/gestion-projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet et ses tâches ?')"><button class="btn btn-danger" type="submit">Supprimer le projet</button></form></div>`;
+  }).join('') || (result.total ? '<p>Aucun projet ne correspond à ces filtres.</p>' : '<p>Aucun projet.</p>')}${pagination}`);
 });
 function ownedMgmt(req, res, next) {
   const p = db.prepare('SELECT id FROM mgmt_projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
@@ -591,20 +618,35 @@ function ownedMgmt(req, res, next) {
 app.post('/app/gestion-projets/ajouter', requireAuth, (req, res) => {
   const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
   const deadline = typeof req.body.deadline === 'string' ? req.body.deadline : '';
-  if (!name || name.length > 120 || (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline))) return res.status(400).send('Nom ou échéance invalide.');
+  if (!name || name.length > 120 || (deadline && !W.isRealDate(deadline))) return res.status(400).send('Nom ou échéance invalide.');
   db.prepare('INSERT INTO mgmt_projects (user_id, name, deadline) VALUES (?, ?, ?)').run(req.user.id, name, deadline);
   res.redirect('/app/gestion-projets');
 });
+app.post('/app/gestion-projets/:id/modifier', requireAuth, ownedMgmt, (req, res) => {
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const deadline = typeof req.body.deadline === 'string' ? req.body.deadline : '';
+  if (!name || name.length > 120 || (deadline && !W.isRealDate(deadline))) return res.status(400).send('Nom ou échéance invalide.');
+  db.prepare('UPDATE mgmt_projects SET name = ?, deadline = ? WHERE id = ? AND user_id = ?').run(name, deadline, req.params.id, req.user.id);
+  res.redirect('/app/gestion-projets');
+});
 app.post('/app/gestion-projets/:id/statut', requireAuth, ownedMgmt, (req, res) => {
-  if (!['en cours', 'en attente', 'terminé'].includes(req.body.status)) return res.status(400).send('Statut invalide.');
+  if (!W.MGMT_STATUSES.includes(req.body.status)) return res.status(400).send('Statut invalide.');
   db.prepare('UPDATE mgmt_projects SET status = ? WHERE id = ? AND user_id = ?').run(req.body.status, req.params.id, req.user.id);
   res.redirect('/app/gestion-projets');
 });
 app.post('/app/gestion-projets/:id/taches', requireAuth, ownedMgmt, (req, res) => {
   const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
   const due = typeof req.body.due === 'string' ? req.body.due : '';
-  if (!title || title.length > 200 || (due && !/^\d{4}-\d{2}-\d{2}$/.test(due))) return res.status(400).send('Tâche ou échéance invalide.');
+  if (!title || title.length > 200 || (due && !W.isRealDate(due))) return res.status(400).send('Tâche ou échéance invalide.');
   db.prepare('INSERT INTO tasks (project_id, title, due) VALUES (?, ?, ?)').run(req.params.id, title, due);
+  res.redirect('/app/gestion-projets');
+});
+app.post('/app/gestion-projets/:id/taches/:tid/modifier', requireAuth, ownedMgmt, (req, res) => {
+  const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
+  const due = typeof req.body.due === 'string' ? req.body.due : '';
+  if (!title || title.length > 200 || (due && !W.isRealDate(due))) return res.status(400).send('Tâche ou échéance invalide.');
+  const result = db.prepare('UPDATE tasks SET title = ?, due = ? WHERE id = ? AND project_id = ?').run(title, due, req.params.tid, req.params.id);
+  if (!result.changes) return res.status(404).send('Tâche introuvable.');
   res.redirect('/app/gestion-projets');
 });
 app.post('/app/gestion-projets/:id/taches/:tid/basculer', requireAuth, ownedMgmt, (req, res) => {
@@ -625,37 +667,39 @@ app.post('/app/gestion-projets/:id/supprimer', requireAuth, ownedMgmt, (req, res
 });
 // CRM
 app.get('/app/clients', requireAuth, (req, res) => {
-  if ((req.query.q !== undefined && (typeof req.query.q !== 'string' || req.query.q.length > 160)) || (req.query.status !== undefined && (typeof req.query.status !== 'string' || !['','prospect','client','inactif'].includes(req.query.status)))) return res.status(400).send('Filtre invalide.');
-  const q = (req.query.q || '').trim(), status = req.query.status || '';
+  let filters;
+  try { filters = W.parseFilters(req.query, { status: W.CLIENT_STATUSES, followup: W.CLIENT_FOLLOWUPS }); }
+  catch { return res.status(400).send('Filtre invalide.'); }
+  const today = new Date().toISOString().slice(0, 10);
   const all = db.prepare("SELECT * FROM clients WHERE user_id = ? ORDER BY CASE WHEN followup_date = '' THEN 1 ELSE 0 END, followup_date, id DESC").all(req.user.id);
-  const rows = all.filter(c=>(!status || c.status === status) && (!q || [c.name,c.company,c.email,c.phone].some(value=>(value || '').toLocaleLowerCase('fr').includes(q.toLocaleLowerCase('fr')))));
-  const today = new Date().toISOString().slice(0,10);
+  const qNorm = W.normalize(filters.q);
+  const found = all.filter(c => (!filters.status || c.status === filters.status) && (!filters.followup || W.followupBucket(c, today) === filters.followup) && (!qNorm || [c.name, c.company, c.email, c.phone, c.notes].some(v => W.normalize(v).includes(qNorm))));
+  const result = W.paginate(found, filters.page, all.length);
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/app/clients?' + new URLSearchParams({ q: filters.q, status: filters.status, followup: filters.followup, page: String(n) }).toString();
+  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de clients">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
   appPage(req, res, 'Clients', `<h1>Clients et prospects</h1><p class="lead">Retrouvez vos contacts et gardez une prochaine action en vue.</p><p class="muted">Suivi manuel, dates en UTC : aucun email ni rappel automatique n’est envoyé.</p>
-  <form method="GET" action="/app/clients" class="card"><h2>Rechercher</h2><label>Nom, entreprise, email ou téléphone<input name="q" maxlength="160" value="${L.esc(q)}"></label><label>Statut<select name="status"><option value="">Tous</option>${['prospect','client','inactif'].map(x=>`<option value="${x}" ${status===x?'selected':''}>${x}</option>`).join('')}</select></label><div class="cta-row"><button class="btn btn-primary">Filtrer</button><a class="btn" href="/app/clients">Effacer les filtres</a></div><p>${rows.length} résultat(s) sur ${all.length} contact(s)</p></form>
+  <form method="GET" action="/app/clients" class="card quote-search"><div><span class="section-index">VOTRE SUIVI</span><h2>Rechercher</h2></div><div class="quote-search-fields"><label>Nom, entreprise, email ou téléphone<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}"></label><label>Statut<select name="status">${option('', 'Tous', filters.status)}${W.CLIENT_STATUSES.map(x => option(x, x, filters.status)).join('')}</select></label><label>Suivi (UTC)<select name="followup">${option('', 'Tous', filters.followup)}${option('en-retard', 'En retard', filters.followup)}${option('aujourdhui', 'Aujourd’hui', filters.followup)}${option('a-venir', 'À venir', filters.followup)}${option('aucun', 'Sans suivi', filters.followup)}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/clients">Effacer les filtres</a></div><p role="status">${result.count} résultat(s) sur ${result.total} contact(s) · page ${result.page} / ${result.pages}</p></form>
   <details class="card"><summary>Ajouter un client ou prospect</summary><form method="POST" action="/app/clients/ajouter"><label>Nom<input name="name" maxlength="160" required></label><label>Email<input name="email" type="email"></label><label>Téléphone<input name="phone"></label><label>Entreprise<input name="company"></label><label>Notes<textarea name="notes"></textarea></label><button class="btn btn-primary" type="submit">Ajouter</button></form></details>
-  ${rows.map(c => `<div class="card"><h3>${L.esc(c.name)}</h3><p>${L.esc(c.email)} · ${L.esc(c.phone)} · ${L.esc(c.company)} · Statut : ${L.esc(c.status)}</p><p>${L.esc(c.notes)}</p><a class="btn btn-ghost" href="/app/devis/nouveau?client=${c.id}">Préparer un devis pour ce contact</a><div class="client-followup"><strong>Prochaine action :</strong> ${c.next_action ? `${L.esc(c.next_action)} · ${L.esc(c.followup_date)}${c.followup_date < today ? ' — en retard' : c.followup_date === today ? ' — aujourd’hui' : ''}` : 'aucune'}<form method="POST" action="/app/clients/${c.id}/suivi"><label>Action à réaliser<input name="next_action" maxlength="200" value="${L.esc(c.next_action)}" placeholder="Ex. : rappeler pour le devis"></label><label>Date de suivi (UTC)<input type="date" name="followup_date" value="${L.esc(c.followup_date)}"></label><button class="btn">Enregistrer le suivi</button><p class="muted">Effacez les deux champs pour retirer le suivi.</p></form></div><details><summary>Modifier le contact</summary><form method="POST" action="/app/clients/${c.id}/modifier"><label>Nom<input name="name" required maxlength="160" value="${L.esc(c.name)}"></label><label>Email<input name="email" type="email" value="${L.esc(c.email)}"></label><label>Téléphone<input name="phone" value="${L.esc(c.phone)}"></label><label>Entreprise<input name="company" value="${L.esc(c.company)}"></label><label>Notes<textarea name="notes">${L.esc(c.notes)}</textarea></label><label>Statut<select name="status">${['prospect','client','inactif'].map(x=>`<option ${c.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn btn-primary">Enregistrer</button></form></details><form method="POST" action="/app/clients/${c.id}/supprimer" onsubmit="return confirm('Supprimer ce client ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div>`).join('') || '<p>Aucun contact ne correspond à cette recherche.</p>'}`);
+  ${result.rows.map(c => `<div class="card"><h3>${L.esc(c.name)}</h3><p>${L.esc(c.email)} · ${L.esc(c.phone)} · ${L.esc(c.company)} · Statut : ${L.esc(c.status)}</p><p>${L.esc(c.notes)}</p><div class="cta-row"><a class="btn btn-ghost" href="/app/devis/nouveau?client=${c.id}">Préparer un devis pour ce contact</a><a class="btn btn-ghost" href="/app/factures/nouveau?client=${c.id}">Préparer un projet de facture</a></div><div class="client-followup"><strong>Prochaine action :</strong> ${c.next_action ? `${L.esc(c.next_action)} · ${L.esc(c.followup_date)}${c.followup_date < today ? ' — en retard' : c.followup_date === today ? ' — aujourd’hui' : ''}` : 'aucune'}<form method="POST" action="/app/clients/${c.id}/suivi"><label>Action à réaliser<input name="next_action" maxlength="200" value="${L.esc(c.next_action)}" placeholder="Ex. : rappeler pour le devis"></label><label>Date de suivi (UTC)<input type="date" name="followup_date" value="${L.esc(c.followup_date)}"></label><button class="btn">Enregistrer le suivi</button><p class="muted">Effacez les deux champs pour retirer le suivi.</p></form></div><details><summary>Modifier le contact</summary><form method="POST" action="/app/clients/${c.id}/modifier"><label>Nom<input name="name" required maxlength="160" value="${L.esc(c.name)}"></label><label>Email<input name="email" type="email" value="${L.esc(c.email)}"></label><label>Téléphone<input name="phone" value="${L.esc(c.phone)}"></label><label>Entreprise<input name="company" value="${L.esc(c.company)}"></label><label>Notes<textarea name="notes">${L.esc(c.notes)}</textarea></label><label>Statut<select name="status">${W.CLIENT_STATUSES.map(x => `<option ${c.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><button class="btn btn-primary">Enregistrer</button></form></details><form method="POST" action="/app/clients/${c.id}/supprimer" onsubmit="return confirm('Supprimer ce client ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div>`).join('') || (result.total ? '<p>Aucun contact ne correspond à cette recherche.</p>' : '<p>Aucun contact.</p>')}${pagination}`);
 });
-function validFollowupDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value + 'T00:00:00.000Z');
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0,10) === value;
-}
+function validFollowupDate(value) { return W.isRealDate(value); }
 app.post('/app/clients/:id/suivi', requireAuth, (req, res) => {
   const action = req.body.next_action, date = req.body.followup_date;
   if (typeof action !== 'string' || action.length > 200 || typeof date !== 'string' || (!!action.trim() !== !!date) || (date && !validFollowupDate(date))) return res.status(400).send('Indiquez une action et une date valide, ou effacez les deux champs.');
-  const result = db.prepare('UPDATE clients SET next_action = ?, followup_date = ? WHERE id = ? AND user_id = ?').run(action.trim(),date,req.params.id,req.user.id);
+  const result = db.prepare('UPDATE clients SET next_action = ?, followup_date = ? WHERE id = ? AND user_id = ?').run(action.trim(), date, req.params.id, req.user.id);
   if (!result.changes) return res.status(404).send('Contact introuvable.');
   res.redirect('/app/clients');
 });
 app.post('/app/clients/ajouter', requireAuth, (req, res) => {
   const { name = '', email = '', phone = '', company = '', notes = '' } = req.body;
-  if ([name, email, phone, company, notes].some(x => typeof x !== 'string' || x.length > 5000) || !name.trim() || name.length > 160 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return res.status(400).send('Informations du contact invalides.');
+  if ([name, email, phone, company, notes].some(x => typeof x !== 'string' || x.length > 5000) || [name, email, phone, company].some(x => /[\u0000-\u001f\u007f]/.test(x)) || !name.trim() || name.length > 160 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return res.status(400).send('Informations du contact invalides.');
   db.prepare('INSERT INTO clients (user_id, name, email, phone, company, notes) VALUES (?, ?, ?, ?, ?, ?)').run(req.user.id, name.trim(), email, phone, company, notes);
   res.redirect('/app/clients');
 });
 app.post('/app/clients/:id/modifier', requireAuth, (req, res) => {
   const { name, email = '', phone = '', company = '', notes = '', status } = req.body;
-  if (typeof name !== 'string' || !name.trim() || name.length > 160 || !['prospect', 'client', 'inactif'].includes(status) || [email, phone, company, notes].some(x => typeof x !== 'string' || x.length > 5000) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return res.status(400).send('Informations du contact invalides.');
+  if (typeof name !== 'string' || !name.trim() || name.length > 160 || !W.CLIENT_STATUSES.includes(status) || [email, phone, company, notes].some(x => typeof x !== 'string' || x.length > 5000) || [name, email, phone, company].some(x => /[\u0000-\u001f\u007f]/.test(x)) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return res.status(400).send('Informations du contact invalides.');
   const result = db.prepare('UPDATE clients SET name = ?, email = ?, phone = ?, company = ?, notes = ?, status = ? WHERE id = ? AND user_id = ?').run(name.trim(), email, phone, company, notes, status, req.params.id, req.user.id);
   if (!result.changes) return res.status(404).send('Contact introuvable.');
   res.redirect('/app/clients');
@@ -796,6 +840,12 @@ app.get('/app/devis', requireAuth, (req, res) => docPage(req, res, 'Devis', 'dev
 // Projets de facture privés : aucun document n'est émis, ni règlement enregistré.
 app.get('/app/factures/nouveau',requireAuth,(req,res)=>{
   let details=getQuoteProfile(req.user.id);
+  if (req.query.client!==undefined) {
+    if(typeof req.query.client!=='string' || !/^[1-9]\d{0,14}$/.test(req.query.client)) return res.status(404).send('Contact introuvable.');
+    const client=db.prepare('SELECT name FROM clients WHERE id=? AND user_id=?').get(req.query.client,req.user.id);
+    if(!client) return res.status(404).send('Contact introuvable.');
+    details.client_name=client.name;
+  }
   if (req.query.devis!==undefined) {
     if(typeof req.query.devis!=='string' || !/^[1-9]\d{0,14}$/.test(req.query.devis)) return res.status(404).send('Devis introuvable.');
     const quote=db.prepare('SELECT number,details_json FROM quotes WHERE id=? AND user_id=?').get(req.query.devis,req.user.id);
@@ -1075,20 +1125,41 @@ app.post('/reserver/:token', rateLimit, publicBooking, (req, res) => {
   if (!row || !B.reserve(req.booking.user_id,req.booking.token,row,date,B.minutes(time),name.trim(),email.trim(),phone.trim(),message.trim())) return res.redirect(dest+'?err=1');
   res.redirect(dest+'?ok=1');
 });
-// Boutique
+// Boutique (catalogue et commandes internes uniquement)
 app.get('/app/boutique', requireAuth, (req, res) => {
-  const prods = db.prepare('SELECT * FROM products WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  const orders = db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  appPage(req, res, 'Boutique', `<h1>Catalogue de produits</h1><p>Gestion interne uniquement : aucune boutique publique ni paiement en ligne.</p>${req.query.err ? msg('Stock insuffisant ou produit introuvable.', false) : ''}<form method="POST" action="/app/boutique/produits/ajouter" class="card"><h3>Ajouter un produit</h3><label>Nom<input name="name" required></label><label>Prix (€)<input name="price" type="number" step="0.01" required></label><label>Stock<input name="stock" type="number" value="0"></label><label>Catégorie<input name="category"></label><label>Description<textarea name="description"></textarea></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
-  ${prods.map(p => `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.money(p.price)} · Stock : ${p.stock} · ${L.esc(p.category)}</p><p>${L.esc(p.description)}</p><details><summary>Modifier le produit</summary><form method="POST" action="/app/boutique/produits/${p.id}/modifier"><label>Nom<input name="name" value="${L.esc(p.name)}" required></label><label>Prix (€)<input type="number" min="0" step="0.01" name="price" value="${p.price}" required></label><label>Stock<input type="number" min="0" name="stock" value="${p.stock}" required></label><label>Catégorie<input name="category" value="${L.esc(p.category)}"></label><label>Description<textarea name="description">${L.esc(p.description)}</textarea></label><button class="btn">Enregistrer</button></form></details><div class="cta-row"><form method="POST" action="/app/boutique/produits/${p.id}/commander"><button class="btn btn-primary" type="submit">Enregistrer une commande interne</button></form><form method="POST" action="/app/boutique/produits/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce produit ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div></div>`).join('') || '<p>Aucun produit.</p>'}
-  <h2>Commandes</h2>${orders.map(o => `<div class="card"><p>Commande #${o.id} · ${L.money(o.total)} · ${L.esc(o.status)} · ${L.esc(o.created_at)}</p></div>`).join('') || '<p>Aucune commande.</p>'}`);
+  let filters;
+  try { filters = W.parseFilters(req.query, { category: null, stock: W.STOCK_FILTERS, order_status: W.ORDER_STATUSES }); }
+  catch { return res.status(400).send('Filtres invalides.'); }
+  const allProducts = db.prepare('SELECT * FROM products WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const categories = [...new Set(allProducts.map(p => p.category).filter(Boolean))].sort((a, b) => W.normalize(a).localeCompare(W.normalize(b), 'fr'));
+  if (filters.category && filters.category.length > 160) return res.status(400).send('Filtres invalides.');
+  const qNorm = W.normalize(filters.q);
+  const filtered = allProducts.filter(p => (!filters.category || p.category === filters.category) && (!filters.stock || (filters.stock === 'en-stock' && p.stock > 5) || (filters.stock === 'faible' && p.stock > 0 && p.stock <= 5) || (filters.stock === 'rupture' && p.stock === 0)) && (!qNorm || [p.name, p.category, p.description].some(x => W.normalize(x).includes(qNorm))));
+  const prodRes = W.paginate(filtered, filters.page, allProducts.length);
+  const allOrders = db.prepare('SELECT o.*, p.name AS product_name FROM orders o LEFT JOIN products p ON p.id = o.product_id AND p.user_id = o.user_id WHERE o.user_id = ? ORDER BY o.id DESC').all(req.user.id);
+  const orders = allOrders.filter(o => !filters.order_status || o.status === filters.order_status);
+  const lowStock = allProducts.filter(p => p.stock <= 5).length;
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/app/boutique?' + new URLSearchParams({ q: filters.q, category: filters.category, stock: filters.stock, order_status: filters.order_status, page: String(n) }).toString();
+  const pagination = prodRes.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de produits">${prodRes.page > 1 ? `<a class="btn" href="${L.esc(pageLink(prodRes.page - 1))}">← Page précédente</a>` : ''}<span>Page ${prodRes.page} / ${prodRes.pages}</span>${prodRes.page < prodRes.pages ? `<a class="btn" href="${L.esc(pageLink(prodRes.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
+  appPage(req, res, 'Boutique', `<h1>Catalogue de produits</h1><p>Gestion interne uniquement : aucune boutique publique ni paiement en ligne.</p>${req.query.err ? msg('Stock insuffisant ou produit introuvable.', false) : ''}${lowStock ? `<p class="alert err">${lowStock} produit(s) en stock faible ou rupture.</p>` : ''}
+  <form method="POST" action="/app/boutique/produits/ajouter" class="card"><h3>Ajouter un produit</h3><label>Nom<input name="name" required maxlength="160"></label><label>Prix (€)<input name="price" type="number" step="0.01" min="0" required></label><label>Stock<input name="stock" type="number" min="0" value="0" required></label><label>Catégorie<input name="category" maxlength="160"></label><label>Description<textarea name="description" maxlength="5000"></textarea></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
+  <form method="GET" action="/app/boutique" class="card quote-search"><div><span class="section-index">VOTRE CATALOGUE</span><h2>Retrouver un produit</h2></div><div class="quote-search-fields"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Nom, catégorie ou description"></label><label>Catégorie<select name="category">${option('', 'Toutes', filters.category)}${categories.map(c => option(c, c, filters.category)).join('')}</select></label><label>Stock<select name="stock">${option('', 'Tous', filters.stock)}${option('en-stock', 'En stock (> 5)', filters.stock)}${option('faible', 'Stock faible (1–5)', filters.stock)}${option('rupture', 'Rupture (0)', filters.stock)}</select></label></div><label>Statut des commandes<select name="order_status">${option('', 'Toutes', filters.order_status)}${W.ORDER_STATUSES.map(s => option(s, s, filters.order_status)).join('')}</select></label><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/boutique">Effacer les filtres</a></div><p role="status">${prodRes.count} produit(s) sur ${prodRes.total} · page ${prodRes.page} / ${prodRes.pages}</p></form>
+  ${prodRes.rows.map(p => {
+    const stockLabel = p.stock === 0 ? 'rupture' : p.stock <= 5 ? 'stock faible' : 'en stock';
+    return `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.money(p.price)} · Stock : ${p.stock} (${stockLabel})${p.category ? ` · ${L.esc(p.category)}` : ''}</p><p>${L.esc(p.description)}</p><details><summary>Modifier le produit</summary><form method="POST" action="/app/boutique/produits/${p.id}/modifier"><label>Nom<input name="name" value="${L.esc(p.name)}" required maxlength="160"></label><label>Prix (€)<input type="number" min="0" step="0.01" name="price" value="${p.price}" required></label><label>Stock<input type="number" min="0" name="stock" value="${p.stock}" required></label><label>Catégorie<input name="category" value="${L.esc(p.category)}" maxlength="160"></label><label>Description<textarea name="description" maxlength="5000">${L.esc(p.description)}</textarea></label><button class="btn" type="submit">Enregistrer</button></form></details><div class="cta-row"><form method="POST" action="/app/boutique/produits/${p.id}/commander" class="inline-action-form"><label>Quantité<input name="qty" type="number" min="1" max="${Math.max(1, p.stock)}" value="1" required></label><button class="btn btn-primary" type="submit" ${p.stock < 1 ? 'disabled' : ''}>Enregistrer une commande interne</button></form><form method="POST" action="/app/boutique/produits/${p.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form><form method="POST" action="/app/boutique/produits/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce produit ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div></div>`;
+  }).join('') || (prodRes.total ? '<p>Aucun produit ne correspond à ces filtres.</p>' : '<p>Aucun produit.</p>')}${pagination}
+  <h2>Commandes internes (${orders.length})</h2>${orders.map(o => {
+    const allowed = W.ORDER_TRANSITIONS[o.status] || [];
+    return `<div class="card"><p>Commande #${o.id}${o.product_name ? ` · ${L.esc(o.product_name)}` : o.product_id ? ` · Produit #${o.product_id}` : ''} · Quantité : ${o.qty || 1} · ${L.money(o.total)} · ${L.esc(o.status)} · ${L.esc(o.created_at)}</p>${allowed.length ? `<form method="POST" action="/app/boutique/commandes/${o.id}/statut" class="inline-action-form"><label>Statut<select name="status">${allowed.map(s => `<option>${L.esc(s)}</option>`).join('')}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form>` : '<p class="muted">Statut final : aucune transition.</p>'}</div>`;
+  }).join('') || '<p>Aucune commande.</p>'}`);
 });
 function validProduct(body) {
   const { name, price, stock, category = '', description = '' } = body;
   if (typeof name !== 'string' || !name.trim() || name.length > 160 || typeof price !== 'string' || price.trim() === '' || typeof stock !== 'string' || stock.trim() === '' || typeof category !== 'string' || typeof description !== 'string') return null;
   const amount = Number(price), count = Number(stock);
   if (!Number.isFinite(amount) || amount < 0 || amount > 1000000 || !Number.isSafeInteger(count) || count < 0 || count > 1000000 || category.length > 160 || description.length > 5000) return null;
-  return { name: name.trim(), price: amount, stock: count, category, description };
+  return { name: name.trim(), price: Math.round(amount * 100) / 100, stock: count, category: category.trim(), description };
 }
 app.post('/app/boutique/produits/ajouter', requireAuth, (req, res) => {
   const p = validProduct(req.body);
@@ -1103,36 +1174,84 @@ app.post('/app/boutique/produits/:id/modifier', requireAuth, (req, res) => {
   if (!result.changes) return res.status(404).send('Produit introuvable.');
   res.redirect('/app/boutique');
 });
+app.post('/app/boutique/produits/:id/dupliquer', requireAuth, (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!p) return res.status(404).send('Produit introuvable.');
+  const name = (p.name + ' (copie)').slice(0, 160);
+  db.prepare('INSERT INTO products (user_id, name, price, stock, category, description) VALUES (?, ?, ?, ?, ?, ?)').run(req.user.id, name, p.price, p.stock, p.category, p.description);
+  res.redirect('/app/boutique');
+});
 app.post('/app/boutique/produits/:id/commander', requireAuth, (req, res) => {
+  const qtyRaw = req.body.qty === undefined ? '1' : req.body.qty;
+  if (typeof qtyRaw !== 'string' || !/^[1-9]\d{0,6}$/.test(qtyRaw) || Number(qtyRaw) > 1000000) return res.status(400).send('Quantité invalide.');
+  const qty = Number(qtyRaw);
   db.exec('BEGIN IMMEDIATE');
   try {
     const p = db.prepare('SELECT * FROM products WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-    if (!p || p.stock < 1) { db.exec('ROLLBACK'); return res.redirect('/app/boutique?err=stock'); }
-    const updated = db.prepare('UPDATE products SET stock = stock - 1 WHERE id = ? AND user_id = ? AND stock > 0').run(p.id, req.user.id);
+    if (!p || p.stock < qty) { db.exec('ROLLBACK'); return res.redirect('/app/boutique?err=stock'); }
+    const total = Math.round(p.price * qty * 100) / 100;
+    if (!Number.isFinite(total) || total > 100000000) { db.exec('ROLLBACK'); return res.status(400).send('Montant trop élevé.'); }
+    const updated = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND user_id = ? AND stock >= ?').run(qty, p.id, req.user.id, qty);
     if (!updated.changes) { db.exec('ROLLBACK'); return res.redirect('/app/boutique?err=stock'); }
-    db.prepare('INSERT INTO orders (user_id, product_id, qty, total, status) VALUES (?, ?, 1, ?, ?)').run(req.user.id, p.id, p.price, 'en attente');
+    db.prepare('INSERT INTO orders (user_id, product_id, qty, total, status) VALUES (?, ?, ?, ?, ?)').run(req.user.id, p.id, qty, total, 'en attente');
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
+  res.redirect('/app/boutique');
+});
+app.post('/app/boutique/commandes/:id/statut', requireAuth, (req, res) => {
+  if (!['confirmée', 'livrée', 'annulée'].includes(req.body.status)) return res.status(400).send('Statut invalide.');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const order = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+    if (!order) { db.exec('ROLLBACK'); return res.status(404).send('Commande introuvable.'); }
+    if (!(W.ORDER_TRANSITIONS[order.status] || []).includes(req.body.status)) { db.exec('ROLLBACK'); return res.status(409).send('Transition de statut non autorisée.'); }
+    if (req.body.status === 'annulée' && order.product_id) db.prepare('UPDATE products SET stock = stock + ? WHERE id = ? AND user_id = ?').run(order.qty || 1, order.product_id, req.user.id);
+    db.prepare('UPDATE orders SET status = ? WHERE id = ? AND user_id = ?').run(req.body.status, order.id, req.user.id);
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/app/boutique');
 });
 app.post('/app/boutique/produits/:id/supprimer', requireAuth, (req, res) => {
-  db.prepare('DELETE FROM products WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const p = db.prepare('SELECT id FROM products WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+    if (!p) { db.exec('ROLLBACK'); return res.status(404).send('Produit introuvable.'); }
+    const used = db.prepare('SELECT COUNT(*) AS n FROM orders WHERE user_id = ? AND product_id = ?').get(req.user.id, p.id).n;
+    if (used) { db.exec('ROLLBACK'); return res.status(409).send('Suppression impossible : des commandes utilisent ce produit.'); }
+    db.prepare('DELETE FROM products WHERE id = ? AND user_id = ?').run(p.id, req.user.id);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/app/boutique');
 });
 // Outils de texte déterministes locaux (1 crédit par génération)
 app.get('/app/outils', requireAuth, (req, res) => {
+  let filters;
+  try { filters = W.parseFilters(req.query, { type: W.TEXT_TOOL_TYPES }); }
+  catch { return res.status(400).send('Filtres invalides.'); }
+  const allHistory = db.prepare('SELECT * FROM text_generations WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const qNorm = W.normalize(filters.q);
+  const found = allHistory.filter(g => (!filters.type || g.type === filters.type) && (!qNorm || [g.type, g.sujet, g.benefice, g.result].some(v => W.normalize(v).includes(qNorm))));
+  const histRes = W.paginate(found, filters.page, allHistory.length);
+  const tx = db.prepare('SELECT * FROM credit_tx WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(req.user.id);
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/app/outils?' + new URLSearchParams({ q: filters.q, type: filters.type, page: String(n) }).toString();
+  const pagination = histRes.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages d’historique">${histRes.page > 1 ? `<a class="btn" href="${L.esc(pageLink(histRes.page - 1))}">← Page précédente</a>` : ''}<span>Page ${histRes.page} / ${histRes.pages}</span>${histRes.page < histRes.pages ? `<a class="btn" href="${L.esc(pageLink(histRes.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
   appPage(req, res, 'Outils de texte', `<h1>Outils de texte</h1><p class="muted">Mode local (sans fournisseur externe). Solde : <strong>${req.user.credits} crédits</strong> · 1 crédit par génération. Achat de crédits indisponible.</p>
-  ${req.query.err === 'credits' ? msg('Crédits insuffisants : aucun achat de crédits n’est disponible.', false) : ''}${req.query.result ? `<div class="card"><h3>Résultat</h3><pre>${L.esc(req.query.result)}</pre><button class="btn btn-ghost" onclick="navigator.clipboard.writeText(document.querySelector('pre').innerText)">Copier</button></div>` : ''}
+  ${req.query.err === 'credits' ? msg('Crédits insuffisants : aucun achat de crédits n’est disponible.', false) : ''}${typeof req.query.result === 'string' && req.query.result ? `<div class="card"><h3>Résultat</h3><pre>${L.esc(req.query.result)}</pre><button class="btn btn-ghost" type="button" data-copy-btn>Copier</button></div>` : ''}
   <div class="grid-2">
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Description commerciale</h3><input type="hidden" name="type" value="description"><label>Produit / service<input name="sujet" required></label><label>Bénéfice principal<input name="benefice"></label><button class="btn btn-primary" type="submit">Générer</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Idées de contenu</h3><input type="hidden" name="type" value="idees"><label>Thème<input name="sujet" required></label><label>Nombre d’idées<input name="nombre" type="number" value="5" min="1" max="10"></label><button class="btn btn-primary" type="submit">Générer</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Assistant SEO</h3><input type="hidden" name="type" value="seo"><label>Titre à vérifier<input name="sujet" required></label><label>Description à vérifier<textarea name="benefice"></textarea></label><button class="btn btn-primary" type="submit">Analyser</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Réponse à un client</h3><input type="hidden" name="type" value="reponse"><label>Sujet du message<input name="sujet" required></label><label>Ton<select name="benefice"><option>professionnel</option><option>chaleureux</option><option>concis</option></select></label><button class="btn btn-primary" type="submit">Générer</button></form>
-  </div>`);
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Description commerciale</h3><input type="hidden" name="type" value="description"><label>Produit / service<input name="sujet" required maxlength="500"></label><label>Bénéfice principal<input name="benefice" maxlength="1000"></label><button class="btn btn-primary" type="submit">Générer</button></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Idées de contenu</h3><input type="hidden" name="type" value="idees"><label>Thème<input name="sujet" required maxlength="500"></label><label>Nombre d’idées<input name="nombre" type="number" value="5" min="1" max="10"></label><button class="btn btn-primary" type="submit">Générer</button></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Assistant SEO</h3><input type="hidden" name="type" value="seo"><label>Titre à vérifier<input name="sujet" required maxlength="500"></label><label>Description à vérifier<textarea name="benefice" maxlength="1000"></textarea></label><button class="btn btn-primary" type="submit">Analyser</button></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Réponse à un client</h3><input type="hidden" name="type" value="reponse"><label>Sujet du message<input name="sujet" required maxlength="500"></label><label>Ton<select name="benefice"><option>professionnel</option><option>chaleureux</option><option>concis</option></select></label><button class="btn btn-primary" type="submit">Générer</button></form>
+  </div>
+  <h2>Historique de mes générations</h2>
+  <form method="GET" action="/app/outils" class="card quote-search"><div class="search-two"><label>Rechercher dans l’historique<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}"></label><label>Outil<select name="type">${option('', 'Tous', filters.type)}${W.TEXT_TOOL_TYPES.map(x => option(x, x, filters.type)).join('')}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/outils">Effacer les filtres</a></div><p role="status">${histRes.count} génération(s) sur ${histRes.total} · page ${histRes.page} / ${histRes.pages}</p></form>
+  ${histRes.rows.map(g => `<div class="card"><p><strong>${L.esc(g.type)}</strong> · ${L.esc(g.sujet)} · ${L.esc(g.created_at)}</p><pre>${L.esc(g.result)}</pre><div class="cta-row"><button class="btn btn-ghost" type="button" data-copy-btn>Copier</button><form method="POST" action="/app/outils/historique/${g.id}/supprimer" onsubmit="return confirm('Supprimer cette génération ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div></div>`).join('') || '<p>Aucune génération enregistrée.</p>'}${pagination}
+  <h2>Mouvements de crédits</h2>${tx.map(t => `<p>${L.esc(t.created_at)} · ${t.amount} crédit(s) · ${L.esc(t.reason)}</p>`).join('') || '<p>Aucun mouvement.</p>'}`);
 });
 app.post('/app/outils/generer', requireAuth, (req, res) => {
-  const {sujet, benefice = '', nombre, type = 'description'} = req.body;
-  if (typeof sujet !== 'string' || !sujet.trim() || sujet.length > 500 || typeof benefice !== 'string' || benefice.length > 1000 || !['description','idees','seo','reponse'].includes(type) || (type === 'idees' && (typeof nombre !== 'string' || !/^(?:[1-9]|10)$/.test(nombre))) || (type === 'reponse' && !['professionnel','chaleureux','concis'].includes(benefice))) return res.status(400).send('Informations invalides : aucun crédit n’a été utilisé.');
+  const { sujet, benefice = '', nombre, type = 'description' } = req.body;
+  if (typeof sujet !== 'string' || !sujet.trim() || sujet.length > 500 || typeof benefice !== 'string' || benefice.length > 1000 || !W.TEXT_TOOL_TYPES.includes(type) || (type === 'idees' && (typeof nombre !== 'string' || !/^(?:[1-9]|10)$/.test(nombre))) || (type === 'reponse' && !['professionnel', 'chaleureux', 'concis'].includes(benefice))) return res.status(400).send('Informations invalides : aucun crédit n’a été utilisé.');
   const s = sujet.trim(), b = benefice.trim();
   let out = '';
   if (type === 'idees') {
@@ -1146,32 +1265,75 @@ app.post('/app/outils/generer', requireAuth, (req, res) => {
   } else {
     out = `${s} — ${b || 'à présenter selon vos besoins'}.\n\nPrésentez ici votre service et les bénéfices que vous pouvez justifier. Contactez-nous pour en savoir plus et recevoir un devis personnalisé.`;
   }
-  if (!L.spendCredits(req.user.id, 1, 'Génération de texte')) return res.redirect('/app/outils?err=credits');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const updated = db.prepare('UPDATE users SET credits = credits - 1 WHERE id = ? AND credits >= 1').run(req.user.id);
+    if (!updated.changes) { db.exec('ROLLBACK'); return res.redirect('/app/outils?err=credits'); }
+    db.prepare("INSERT INTO credit_tx (user_id, amount, reason) VALUES (?, -1, 'Génération de texte')").run(req.user.id);
+    db.prepare('INSERT INTO text_generations (user_id, type, sujet, benefice, result) VALUES (?, ?, ?, ?, ?)').run(req.user.id, type, s, b, out);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/app/outils?result=' + encodeURIComponent(out));
+});
+app.post('/app/outils/historique/:id/supprimer', requireAuth, (req, res) => {
+  const result = db.prepare('DELETE FROM text_generations WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  if (!result.changes) return res.status(404).send('Génération introuvable.');
+  res.redirect('/app/outils');
 });
 // Studio graphique (canvas, export PNG réel)
 app.get('/app/studio', requireAuth, (req, res) => {
   appPage(req, res, 'Studio graphique', `<h1>Studio graphique</h1><p class="muted">Créez un visuel, exportez-le en PNG. Aucun service externe requis.</p>
-  <div class="card"><label>Titre<input id="stTitle" value="Votre titre"></label><label>Sous-titre<input id="stSub" value="Votre accroche"></label><label>Couleur de fond<input id="stBg" type="color" value="#2563eb"></label><label>Couleur du texte<input id="stFg" type="color" value="#ffffff"></label><label>Format<select id="stSize"><option value="1200x628">Bannière 1200×628</option><option value="1080x1080">Carré 1080×1080</option><option value="1080x1350">Portrait 1080×1350</option></select></label>
+  <noscript><p class="alert err">Le studio graphique utilise Canvas et nécessite JavaScript pour générer et exporter un visuel PNG.</p></noscript>
+  <div class="card"><label>Titre<input id="stTitle" value="Votre titre" maxlength="160"></label><label>Sous-titre<input id="stSub" value="Votre accroche" maxlength="240"></label><label>Couleur de fond<input id="stBg" type="color" value="#2563eb"></label><label>Couleur du texte<input id="stFg" type="color" value="#ffffff"></label><label>Format<select id="stSize"><option value="1200x628">Bannière 1200×628</option><option value="1080x1080">Carré 1080×1080</option><option value="1080x1350">Portrait 1080×1350</option></select></label>
   <canvas id="stCanvas" width="1200" height="628" style="width:100%;border-radius:8px"></canvas>
   <div class="cta-row"><button class="btn btn-primary" id="stDraw" type="button">Mettre à jour</button><button class="btn btn-ghost" id="stDownload" type="button">Télécharger en PNG</button></div></div>
-  <script>
-  const c=document.getElementById('stCanvas'),x=c.getContext('2d');
-  function draw(){const [w,h]=document.getElementById('stSize').value.split('x').map(Number);c.width=w;c.height=h;x.fillStyle=document.getElementById('stBg').value;x.fillRect(0,0,w,h);x.fillStyle=document.getElementById('stFg').value;x.textAlign='center';x.font='bold '+Math.round(w*0.06)+'px sans-serif';x.fillText(document.getElementById('stTitle').value,w/2,h/2,w*0.9);x.font=Math.round(w*0.03)+'px sans-serif';x.fillText(document.getElementById('stSub').value,w/2,h/2+w*0.06,w*0.9);}
-  document.getElementById('stDraw').onclick=draw;draw();
-  document.getElementById('stDownload').onclick=()=>{const a=document.createElement('a');a.download='visuel.png';a.href=c.toDataURL('image/png');a.click();};
-  </script>`);
+  <script src="/studio.js" defer></script>`);
 });
 // Documents
 app.get('/app/documents', requireAuth, (req, res) => {
-  const rows = db.prepare('SELECT * FROM documents WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  appPage(req, res, 'Documents', `<h1>Documents</h1><form method="POST" action="/app/documents/ajouter" class="card"><h3>Nouveau document</h3><label>Nom<input name="name" maxlength="200" required></label><label>Contenu<textarea name="content" rows="4" maxlength="50000"></textarea></label><button class="btn btn-primary" type="submit">Enregistrer</button></form>
-  ${rows.map(d => `<div class="card"><h3>${L.esc(d.name)}</h3><p>${L.esc(d.content.slice(0, 120))}</p><a class="btn btn-ghost" href="/app/documents/${d.id}/telecharger">Télécharger</a></div>`).join('') || '<p>Aucun document.</p>'}`);
+  let filters;
+  try { filters = W.parseFilters(req.query, { type: W.DOC_TYPES }); }
+  catch { return res.status(400).send('Filtres de documents invalides.'); }
+  const all = db.prepare('SELECT * FROM documents WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const qNorm = W.normalize(filters.q);
+  const found = all.filter(d => (!filters.type || (d.type || 'note') === filters.type) && (!qNorm || [d.name, d.type || 'note', d.content].some(x => W.normalize(x).includes(qNorm))));
+  const result = W.paginate(found, filters.page, all.length);
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/app/documents?' + new URLSearchParams({ q: filters.q, type: filters.type, page: String(n) }).toString();
+  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de documents">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
+  appPage(req, res, 'Documents', `<h1>Documents</h1><p class="muted">Notes et documents texte privés. Export en texte brut uniquement.</p>
+  <form method="POST" action="/app/documents/ajouter" class="card"><h3>Nouveau document</h3><label>Nom<input name="name" maxlength="200" required></label><label>Catégorie<select name="type">${W.DOC_TYPES.map(t => `<option>${L.esc(t)}</option>`).join('')}</select></label><label>Contenu<textarea name="content" rows="4" maxlength="50000"></textarea></label><button class="btn btn-primary" type="submit">Enregistrer</button></form>
+  <form method="GET" action="/app/documents" class="card quote-search"><div><span class="section-index">VOS ARCHIVES</span><h2>Retrouver un document</h2></div><div class="search-two"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Nom ou contenu"></label><label>Catégorie<select name="type">${option('', 'Toutes', filters.type)}${W.DOC_TYPES.map(t => option(t, t, filters.type)).join('')}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/documents">Effacer les filtres</a></div><p role="status">${result.count} document(s) sur ${result.total} · page ${result.page} / ${result.pages}</p></form>
+  ${result.rows.map(d => `<div class="card"><h3>${L.esc(d.name)}</h3><p class="muted">${L.esc(d.type || 'note')} · ${L.esc(d.created_at || '')}</p><p>${L.esc(d.content.slice(0, 160))}${d.content.length > 160 ? '…' : ''}</p><div class="cta-row"><a class="btn btn-primary" href="/app/documents/${d.id}">Ouvrir et modifier</a><a class="btn btn-ghost" href="/app/documents/${d.id}/telecharger">Télécharger (.txt)</a><form method="POST" action="/app/documents/${d.id}/supprimer" onsubmit="return confirm('Supprimer ce document ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div></div>`).join('') || (result.total ? '<p>Aucun document ne correspond à ces filtres.</p>' : '<p>Aucun document.</p>')}${pagination}`);
 });
+function validDocumentFields(body) {
+  const { name, content = '', type = 'note' } = body;
+  if (typeof name !== 'string' || !name.trim() || name.length > 200 || /[\u0000-\u001f\u007f]/.test(name) || typeof content !== 'string' || content.length > 50000 || typeof type !== 'string' || !W.DOC_TYPES.includes(type)) return null;
+  return { name: name.trim(), content, type };
+}
 app.post('/app/documents/ajouter', requireAuth, (req, res) => {
-  const {name, content = ''} = req.body;
-  if (typeof name !== 'string' || !name.trim() || name.length > 200 || typeof content !== 'string' || content.length > 50000) return res.status(400).send('Document invalide : nom ou contenu incorrect.');
-  db.prepare('INSERT INTO documents (user_id, name, content) VALUES (?, ?, ?)').run(req.user.id, name.trim(), content);
+  const doc = validDocumentFields(req.body);
+  if (!doc) return res.status(400).send('Document invalide : nom, catégorie ou contenu incorrect.');
+  db.prepare('INSERT INTO documents (user_id, name, type, content) VALUES (?, ?, ?, ?)').run(req.user.id, doc.name, doc.type, doc.content);
+  res.redirect('/app/documents');
+});
+app.get('/app/documents/:id', requireAuth, (req, res) => {
+  const d = db.prepare('SELECT * FROM documents WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!d) return res.status(404).send('Document introuvable.');
+  appPage(req, res, d.name, `<p><a href="/app/documents">← Retour aux documents</a></p><h1>${L.esc(d.name)}</h1><p class="muted">${L.esc(d.type || 'note')} · ${L.esc(d.created_at || '')}</p>${req.query.ok ? msg('Document mis à jour.') : ''}
+  <form method="POST" action="/app/documents/${d.id}/modifier" class="card"><label>Nom<input name="name" maxlength="200" value="${L.esc(d.name)}" required></label><label>Catégorie<select name="type">${W.DOC_TYPES.map(t => `<option ${(d.type || 'note') === t ? 'selected' : ''}>${L.esc(t)}</option>`).join('')}</select></label><label>Contenu<textarea name="content" rows="12" maxlength="50000">${L.esc(d.content)}</textarea></label><div class="cta-row"><button class="btn btn-primary" type="submit">Enregistrer</button><a class="btn btn-ghost" href="/app/documents/${d.id}/telecharger">Télécharger (.txt)</a></div></form>
+  <form method="POST" action="/app/documents/${d.id}/supprimer" onsubmit="return confirm('Supprimer ce document ?')"><button class="btn btn-danger" type="submit">Supprimer ce document</button></form>`);
+});
+app.post('/app/documents/:id/modifier', requireAuth, (req, res) => {
+  const doc = validDocumentFields(req.body);
+  if (!doc) return res.status(400).send('Document invalide : nom, catégorie ou contenu incorrect.');
+  const result = db.prepare('UPDATE documents SET name = ?, type = ?, content = ? WHERE id = ? AND user_id = ?').run(doc.name, doc.type, doc.content, req.params.id, req.user.id);
+  if (!result.changes) return res.status(404).send('Document introuvable.');
+  res.redirect(`/app/documents/${req.params.id}?ok=1`);
+});
+app.post('/app/documents/:id/supprimer', requireAuth, (req, res) => {
+  const result = db.prepare('DELETE FROM documents WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  if (!result.changes) return res.status(404).send('Document introuvable.');
   res.redirect('/app/documents');
 });
 app.get('/app/documents/:id/telecharger', requireAuth, (req, res) => {
@@ -1198,18 +1360,33 @@ app.get('/app/abonnement', requireAuth, (req, res) => {
 app.post(['/app/abonnement/souscrire', '/app/abonnement/credits', '/app/abonnement/maintenance'], requireAuth, (req, res) => res.status(503).send('Offres payantes indisponibles : paiement et prestations non configurés.'));
 app.get('/app/commandes', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM purchases WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  appPage(req, res, 'Commandes', `<h1>Commandes</h1>${rows.map(m => `<div class="card"><p>${L.esc(m.label)} · ${L.money(m.amount)} · ${L.esc(m.status)}</p></div>`).join('') || '<p>Aucune commande. <a href="/app/abonnement">Voir les offres</a></p>'}`);
+  const catalogOrders = db.prepare('SELECT o.*, p.name AS product_name FROM orders o LEFT JOIN products p ON p.id = o.product_id AND p.user_id = o.user_id WHERE o.user_id = ? ORDER BY o.id DESC').all(req.user.id);
+  appPage(req, res, 'Commandes', `<h1>Commandes</h1><p class="muted">Aucun paiement réel n’est traité ici. Cette page récapitule vos commandes enregistrées dans la plateforme.</p>
+  <h2>Achats et offres plateforme (${rows.length})</h2>${rows.map(m => `<div class="card"><p>${L.esc(m.label)} · ${L.money(m.amount)} · ${L.esc(m.status)} · ${L.esc(m.created_at)}</p></div>`).join('') || '<p>Aucun achat plateforme. <a href="/app/abonnement">Voir les offres indicatives</a></p>'}
+  <h2>Commandes internes du catalogue (${catalogOrders.length})</h2>${catalogOrders.map(o => `<div class="card"><p>Commande #${o.id}${o.product_name ? ` · ${L.esc(o.product_name)}` : o.product_id ? ` · Produit #${o.product_id}` : ''} · Quantité : ${o.qty || 1} · ${L.money(o.total)} · ${L.esc(o.status)} · ${L.esc(o.created_at)}</p></div>`).join('') || '<p>Aucune commande catalogue.</p>'}<p><a class="btn btn-ghost" href="/app/boutique">Gérer le catalogue et les commandes internes</a></p>`);
 });
 // Support
 function ticketMessages(id) { return db.prepare('SELECT * FROM ticket_messages WHERE ticket_id = ? ORDER BY id').all(id); }
 function ticketThread(ticket) {
   const oldReply = ticket.reply ? `<p><strong>Réponse précédente :</strong> ${L.esc(ticket.reply)}</p>` : '';
-  return `<p><strong>Demande initiale :</strong> ${L.esc(ticket.message)}</p>${oldReply}${ticketMessages(ticket.id).map(m=>`<p><strong>${m.sender === 'admin' ? 'Assistance' : 'Client'}</strong> · ${L.esc(m.created_at)}<br>${L.esc(m.message)}</p>`).join('')}`;
+  return `<p><strong>Demande initiale :</strong> ${L.esc(ticket.message)}</p>${oldReply}${ticketMessages(ticket.id).map(m => `<p><strong>${m.sender === 'admin' ? 'Assistance' : 'Client'}</strong> · ${L.esc(m.created_at)}<br>${L.esc(m.message)}</p>`).join('')}`;
 }
 app.get('/app/support', requireAuth, (req, res) => {
-  const rows = db.prepare('SELECT * FROM support_tickets WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  appPage(req, res, 'Assistance', `<h1>Assistance</h1><p>Les échanges sont disponibles ici ; aucun email automatique n’est envoyé.</p><form method="POST" action="/app/support/creer" class="card"><h3>Nouvelle demande</h3><label>Catégorie<select name="category"><option>facturation</option><option>abonnement</option><option>création de site</option><option>problème technique</option><option>compte</option><option>partenaires</option><option>autre</option></select></label><label>Sujet<input name="subject" maxlength="200" required></label><label>Message<textarea name="message" rows="4" maxlength="5000" required></textarea></label><button class="btn btn-primary" type="submit">Envoyer</button></form>
-  ${rows.map(t => `<div class="card"><h3>${L.esc(t.subject)}</h3><p>${L.esc(t.category)} · ${L.esc(t.status)}</p>${ticketThread(t)}<form method="POST" action="/app/support/${t.id}/repondre"><label>Votre réponse<textarea name="message" maxlength="5000" required></textarea></label><button class="btn">Répondre</button></form></div>`).join('') || '<p>Aucune demande.</p>'}`);
+  let filters;
+  try { filters = W.parseFilters(req.query, { status: W.SUPPORT_STATUSES }); }
+  catch { return res.status(400).send('Filtres de support invalides.'); }
+  const all = db.prepare('SELECT * FROM support_tickets WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const openCount = all.filter(t => t.status === 'ouvert').length;
+  const qNorm = W.normalize(filters.q);
+  const found = all.filter(t => (!filters.status || t.status === filters.status) && (!qNorm || [t.subject, t.category, t.message].some(x => W.normalize(x).includes(qNorm))));
+  const result = W.paginate(found, filters.page, all.length);
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/app/support?' + new URLSearchParams({ q: filters.q, status: filters.status, page: String(n) }).toString();
+  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de support">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
+  appPage(req, res, 'Assistance', `<h1>Assistance</h1><p>Les échanges sont disponibles ici ; aucun email automatique n’est envoyé. Demandes ouvertes : <strong>${openCount}</strong>.</p>${req.query.ok ? msg('Demande enregistrée.') : ''}
+  <form method="POST" action="/app/support/creer" class="card"><h3>Nouvelle demande</h3><label>Catégorie<select name="category"><option>facturation</option><option>abonnement</option><option>création de site</option><option>problème technique</option><option>compte</option><option>partenaires</option><option>autre</option></select></label><label>Sujet<input name="subject" maxlength="200" required></label><label>Message<textarea name="message" rows="4" maxlength="5000" required></textarea></label><button class="btn btn-primary" type="submit">Envoyer</button></form>
+  <form method="GET" action="/app/support" class="card quote-search"><div class="search-two"><label>Rechercher une demande<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}"></label><label>Statut<select name="status">${option('', 'Tous', filters.status)}${W.SUPPORT_STATUSES.map(x => option(x, x, filters.status)).join('')}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/support">Effacer les filtres</a></div><p role="status">${result.count} demande(s) sur ${result.total} · page ${result.page} / ${result.pages}</p></form>
+  ${result.rows.map(t => `<div class="card"><h3>${L.esc(t.subject)}</h3><p>${L.esc(t.category)} · <strong>${L.esc(t.status)}</strong> · ${L.esc(t.created_at || '')}</p>${ticketThread(t)}<form method="POST" action="/app/support/${t.id}/repondre"><label>Votre réponse<textarea name="message" maxlength="5000" required></textarea></label><button class="btn" type="submit">Répondre</button></form>${t.status !== 'résolu' ? `<form method="POST" action="/app/support/${t.id}/cloturer"><button class="btn btn-ghost" type="submit">Marquer comme résolu</button></form>` : ''}</div>`).join('') || (result.total ? '<p>Aucune demande ne correspond à ces filtres.</p>' : '<p>Aucune demande.</p>')}${pagination}`);
 });
 app.post('/app/support/creer', requireAuth, (req, res) => {
   const { category, subject, message } = req.body;
@@ -1221,8 +1398,17 @@ app.post('/app/support/:id/repondre', requireAuth, (req, res) => {
   const ticket = db.prepare('SELECT id FROM support_tickets WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!ticket) return res.status(404).send('Demande introuvable.');
   if (typeof req.body.message !== 'string' || !req.body.message.trim() || req.body.message.length > 5000) return res.status(400).send('Réponse invalide.');
-  db.prepare("INSERT INTO ticket_messages (ticket_id, sender, message) VALUES (?, 'user', ?)").run(ticket.id, req.body.message.trim());
-  db.prepare("UPDATE support_tickets SET status = 'ouvert' WHERE id = ?").run(ticket.id);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare("INSERT INTO ticket_messages (ticket_id, sender, message) VALUES (?, 'user', ?)").run(ticket.id, req.body.message.trim());
+    db.prepare("UPDATE support_tickets SET status = 'ouvert' WHERE id = ?").run(ticket.id);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
+  res.redirect('/app/support');
+});
+app.post('/app/support/:id/cloturer', requireAuth, (req, res) => {
+  const result = db.prepare("UPDATE support_tickets SET status = 'résolu' WHERE id = ? AND user_id = ?").run(req.params.id, req.user.id);
+  if (!result.changes) return res.status(404).send('Demande introuvable.');
   res.redirect('/app/support');
 });
 // Paramètres
@@ -1237,7 +1423,7 @@ app.get('/app/parametres/export', requireAuth, (req, res) => {
   const uid = req.user.id;
   const account = db.prepare('SELECT id, email, name, company, role, plan, credits, created_at FROM users WHERE id = ?').get(uid);
   const data = { exporte_le: new Date().toISOString(), compte: account };
-  for (const table of ['projects', 'clients', 'quotes', 'invoices', 'mgmt_projects', 'reservations', 'products', 'orders', 'purchases', 'documents', 'support_tickets', 'credit_tx', 'referrals']) data[table] = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).all(uid);
+  for (const table of ['projects', 'clients', 'quotes', 'invoices', 'mgmt_projects', 'reservations', 'products', 'orders', 'purchases', 'documents', 'text_generations', 'support_tickets', 'credit_tx', 'referrals']) data[table] = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).all(uid);
   data.quote_profile = db.prepare('SELECT issuer_name,issuer_address,issuer_siren,issuer_vat,payment_terms,tax_mode FROM quote_profiles WHERE user_id=?').get(uid) || null;
   data.quote_shares = db.prepare('SELECT id,quote_id,snapshot,created_at,expires_at,revoked_at,response_name,responded_at FROM quote_shares WHERE user_id=?').all(uid);
   data.test_payment_offers = db.prepare('SELECT * FROM test_payment_offers WHERE user_id = ?').all(uid);
@@ -1297,7 +1483,7 @@ app.post('/app/parametres/supprimer-compte', requireAuth, (req, res) => {
     db.prepare('DELETE FROM tasks WHERE project_id IN (SELECT id FROM mgmt_projects WHERE user_id = ?)').run(uid);
     db.prepare('DELETE FROM quote_shares WHERE user_id = ?').run(uid);
     db.prepare('DELETE FROM quote_profiles WHERE user_id = ?').run(uid);
-    for (const t of ['projects', 'clients', 'quotes', 'invoices', 'mgmt_projects', 'reservations', 'products', 'orders', 'purchases', 'documents', 'support_tickets', 'credit_tx', 'referrals']) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
+    for (const t of ['projects', 'clients', 'quotes', 'invoices', 'mgmt_projects', 'reservations', 'products', 'orders', 'purchases', 'documents', 'text_generations', 'support_tickets', 'credit_tx', 'referrals']) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(uid);
     db.prepare('DELETE FROM users WHERE id = ?').run(uid);
     db.exec('COMMIT');
@@ -1318,8 +1504,19 @@ app.get('/admin', requireAdmin, (req, res) => {
 });
 const PROJECT_STATUSES = ['devis demandé', 'à étudier', 'devis transmis', 'en cours', 'terminé', 'refusé'];
 app.get('/admin/projets', requireAdmin, (req, res) => {
-  const projects = db.prepare("SELECT p.*, u.email, u.name AS client_name FROM projects p JOIN users u ON u.id = p.user_id WHERE p.status != 'brouillon' ORDER BY p.updated_at DESC, p.id DESC").all();
-  appPage(req, res, 'Demandes de sites', `<h1>Demandes de sites</h1><p>Demandes de devis : ce ne sont ni des factures ni des paiements. Aucun email automatique n’est envoyé.</p>${projects.map(p => `<div class="card"><h2>${L.esc(p.name)}</h2><p>Client : ${L.esc(p.client_name)} · ${L.esc(p.email)}<br>Statut : ${L.esc(p.status)} · Estimation indicative : ${L.money(p.price)}</p><a class="btn btn-ghost" href="/admin/projets/${p.id}">Voir la demande</a></div>`).join('') || '<p>Aucune demande.</p>'}`);
+  let filters;
+  try { filters = W.parseFilters(req.query, { status: PROJECT_STATUSES }); }
+  catch { return res.status(400).send('Filtres invalides.'); }
+  const all = db.prepare("SELECT p.*, u.email, u.name AS client_name FROM projects p JOIN users u ON u.id = p.user_id WHERE p.status != 'brouillon' ORDER BY p.updated_at DESC, p.id DESC").all();
+  const qNorm = W.normalize(filters.q);
+  const found = all.filter(p => (!filters.status || p.status === filters.status) && (!qNorm || [p.name, p.client_name, p.email, p.sector].some(x => W.normalize(x).includes(qNorm))));
+  const result = W.paginate(found, filters.page, all.length);
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/admin/projets?' + new URLSearchParams({ q: filters.q, status: filters.status, page: String(n) }).toString();
+  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de demandes">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
+  appPage(req, res, 'Demandes de sites', `<h1>Demandes de sites</h1><p>Demandes de devis : ce ne sont ni des factures ni des paiements. Aucun email automatique n’est envoyé.</p>
+  <form method="GET" action="/admin/projets" class="card quote-search"><div class="search-two"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Projet, client ou email"></label><label>Statut<select name="status">${option('', 'Tous', filters.status)}${PROJECT_STATUSES.map(x => option(x, x, filters.status)).join('')}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/admin/projets">Effacer les filtres</a></div><p role="status">${result.count} demande(s) sur ${result.total} · page ${result.page} / ${result.pages}</p></form>
+  ${result.rows.map(p => `<div class="card"><h2>${L.esc(p.name)}</h2><p>Client : ${L.esc(p.client_name)} · ${L.esc(p.email)}<br>Statut : ${L.esc(p.status)} · Estimation indicative : ${L.money(p.price)}</p><a class="btn btn-ghost" href="/admin/projets/${p.id}">Voir la demande</a></div>`).join('') || (result.total ? '<p>Aucune demande ne correspond à ces filtres.</p>' : '<p>Aucune demande.</p>')}${pagination}`);
 });
 app.get('/admin/projets/:id', requireAdmin, (req, res) => {
   const p = db.prepare("SELECT p.*, u.email, u.name AS client_name FROM projects p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.status != 'brouillon'").get(req.params.id);
@@ -1347,13 +1544,25 @@ app.post('/admin/projets/:id/statut', requireAdmin, (req, res) => {
   res.redirect('/admin/projets/' + req.params.id);
 });
 app.get('/admin/utilisateurs', requireAdmin, (req, res) => {
-  const rows = db.prepare('SELECT * FROM users ORDER BY id DESC').all();
-  appPage(req, res, 'Admin — Utilisateurs', `<h1>Utilisateurs</h1>${rows.map(u => `<div class="card"><h3>${L.esc(u.name || u.email)} (${L.esc(u.email)})</h3><p>Rôle : ${L.esc(u.role)} · Offre : ${L.esc(u.plan)} · Crédits : ${u.credits}</p><form method="POST" action="/admin/utilisateurs/${u.id}/role"><select name="role"><option ${u.role === 'user' ? 'selected' : ''}>user</option><option ${u.role === 'admin' ? 'selected' : ''}>admin</option></select><button class="btn btn-primary" type="submit">Mettre à jour le rôle</button></form></div>`).join('')}`);
+  let filters;
+  try { filters = W.parseFilters(req.query, { role: ['user', 'admin'] }); }
+  catch { return res.status(400).send('Filtres utilisateurs invalides.'); }
+  const all = db.prepare('SELECT id, email, name, company, role, plan, credits, is_guest, created_at FROM users ORDER BY id DESC').all();
+  const qNorm = W.normalize(filters.q);
+  const found = all.filter(u => (!filters.role || u.role === filters.role) && (!qNorm || [u.name, u.email, u.company].some(x => W.normalize(x).includes(qNorm))));
+  const result = W.paginate(found, filters.page, all.length);
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/admin/utilisateurs?' + new URLSearchParams({ q: filters.q, role: filters.role, page: String(n) }).toString();
+  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages d’utilisateurs">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
+  appPage(req, res, 'Admin — Utilisateurs', `<h1>Utilisateurs</h1>
+  <form method="GET" action="/admin/utilisateurs" class="card quote-search"><div class="search-two"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Nom, email ou entreprise"></label><label>Rôle<select name="role">${option('', 'Tous', filters.role)}${option('user', 'user', filters.role)}${option('admin', 'admin', filters.role)}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/admin/utilisateurs">Effacer les filtres</a></div><p role="status">${result.count} utilisateur(s) sur ${result.total} · page ${result.page} / ${result.pages}</p></form>
+  ${result.rows.map(u => `<div class="card"><h3>${L.esc(u.name || u.email)} (${L.esc(u.email)})</h3><p>Rôle : ${L.esc(u.role)} · Offre : ${L.esc(u.plan)} · Crédits : ${u.credits}${u.is_guest ? ' · Compte invité de démo' : ''}</p>${u.is_guest ? '<p class="muted">Compte invité : promotion administrateur bloquée.</p>' : `<form method="POST" action="/admin/utilisateurs/${u.id}/role" class="inline-action-form"><label>Rôle<select name="role"><option ${u.role === 'user' ? 'selected' : ''}>user</option><option ${u.role === 'admin' ? 'selected' : ''}>admin</option></select></label><button class="btn btn-primary" type="submit">Mettre à jour le rôle</button></form>`}</div>`).join('') || '<p>Aucun utilisateur.</p>'}${pagination}`);
 });
 app.post('/admin/utilisateurs/:id/role', requireAdmin, (req, res) => {
   if (!['user', 'admin'].includes(req.body.role)) return res.status(400).send('Rôle invalide.');
-  const target = db.prepare('SELECT role FROM users WHERE id = ?').get(req.params.id);
+  const target = db.prepare('SELECT role, is_guest FROM users WHERE id = ?').get(req.params.id);
   if (!target) return res.status(404).send('Utilisateur introuvable.');
+  if (target.is_guest && req.body.role === 'admin') return res.status(409).send('Un compte invité de démonstration ne peut pas être administrateur.');
   if (target.role === 'admin' && req.body.role !== 'admin' && db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n <= 1) return res.status(409).send('Le dernier administrateur ne peut pas être rétrogradé.');
   db.prepare('UPDATE users SET role = ? WHERE id = ?').run(req.body.role, req.params.id);
   audit(req.user.id, 'rôle utilisateur modifié');
@@ -1361,20 +1570,25 @@ app.post('/admin/utilisateurs/:id/role', requireAdmin, (req, res) => {
 });
 app.get('/admin/commandes', requireAdmin, (req, res) => {
   const rows = db.prepare('SELECT p.*, u.email FROM purchases p JOIN users u ON u.id = p.user_id ORDER BY p.id DESC').all();
-  appPage(req, res, 'Admin — Commandes', `<h1>Commandes & abonnements</h1>${rows.map(m => `<div class="card"><p>${L.esc(m.email)} · ${L.esc(m.label)} · ${L.money(m.amount)} · ${L.esc(m.status)}</p><form method="POST" action="/admin/commandes/${m.id}/confirmer"><button class="btn btn-primary" type="submit">Confirmer le paiement</button></form></div>`).join('') || '<p>Aucune commande.</p>'}`);
+  appPage(req, res, 'Admin — Commandes', `<h1>Commandes & abonnements</h1>${rows.map(m => `<div class="card"><p>${L.esc(m.email)} · ${L.esc(m.label)} · ${L.money(m.amount)} · ${L.esc(m.status)}</p>${m.status === 'en attente' ? `<form method="POST" action="/admin/commandes/${m.id}/confirmer"><button class="btn btn-primary" type="submit">Confirmer le paiement</button></form>` : '<p class="muted">Statut confirmé.</p>'}</div>`).join('') || '<p>Aucune commande.</p>'}`);
 });
 app.post('/admin/commandes/:id/confirmer', requireAdmin, (req, res) => {
-  const m = db.prepare('SELECT * FROM purchases WHERE id = ?').get(req.params.id);
-  if (!m || m.status !== 'en attente') return res.redirect('/admin/commandes');
-  db.prepare("UPDATE purchases SET status = 'payé' WHERE id = ?").run(m.id);
-  if (m.kind === 'abonnement') {
-    const plan = m.label.replace('Abonnement ', '');
-    db.prepare('UPDATE users SET plan = ? WHERE id = ?').run(plan, m.user_id);
-  }
-  if (m.kind === 'credits') {
-    const n = Number((m.label.match(/\d+/) || [0])[0]);
-    L.addCredits(m.user_id, n, 'Achat de crédits confirmé');
-  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const m = db.prepare('SELECT * FROM purchases WHERE id = ?').get(req.params.id);
+    if (!m || m.status !== 'en attente') { db.exec('ROLLBACK'); return res.redirect('/admin/commandes'); }
+    db.prepare("UPDATE purchases SET status = 'payé' WHERE id = ? AND status = 'en attente'").run(m.id);
+    if (m.kind === 'abonnement') {
+      const plan = m.label.replace('Abonnement ', '');
+      db.prepare('UPDATE users SET plan = ? WHERE id = ?').run(plan, m.user_id);
+    }
+    if (m.kind === 'credits') {
+      const n = Number((m.label.match(/\d+/) || [0])[0]);
+      if (n > 0) L.addCredits(m.user_id, n, 'Achat de crédits confirmé');
+    }
+    audit(req.user.id, 'commande confirmée');
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/admin/commandes');
 });
 app.get('/admin/prix-juste', requireAdmin, (req, res) => {
@@ -1404,40 +1618,69 @@ app.post('/admin/tarifs', requireAdmin, (req, res) => {
   catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/admin/tarifs?ok=1');
 });
+const EXPENSE_CATEGORIES = ['hébergement','api','fournisseur','paiement','logiciel','publicité','remboursement','autre'];
 app.get('/admin/finances', requireAdmin, (req, res) => {
+  let filters;
+  try { filters = W.parseFilters(req.query, { category: EXPENSE_CATEGORIES }); }
+  catch { return res.status(400).send('Filtres de dépenses invalides.'); }
   const byKind = db.prepare("SELECT kind, COALESCE(SUM(amount),0) s FROM purchases WHERE status = 'payé' GROUP BY kind").all();
   const encaisse = db.prepare("SELECT COALESCE(SUM(amount),0) s FROM purchases WHERE status = 'payé'").get().s;
   const facture = db.prepare("SELECT COALESCE(SUM(amount),0) s FROM purchases WHERE status = 'en attente'").get().s;
   const depenses = db.prepare('SELECT COALESCE(SUM(amount),0) s FROM expenses').get().s;
-  const expRows = db.prepare('SELECT * FROM expenses ORDER BY id DESC').all();
+  const allExp = db.prepare('SELECT * FROM expenses ORDER BY id DESC').all();
+  const qNorm = W.normalize(filters.q);
+  const expRows = allExp.filter(e => (!filters.category || e.category === filters.category) && (!qNorm || W.normalize(e.label).includes(qNorm)));
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
 
   appPage(req, res, 'Admin — Finances', `<h1>Tableau de bord financier</h1>
   <div class="grid-4"><div class="card"><div class="price">${L.money(facture)}</div><p>Demandes en attente (non facturées)</p></div><div class="card"><div class="price">${L.money(encaisse)}</div><p>Revenus encaissés</p></div><div class="card"><div class="price">${L.money(depenses)}</div><p>Dépenses</p></div><div class="card"><div class="price">${L.money(encaisse - depenses)}</div><p>Solde indicatif (encaissé − dépenses, hors impôts)</p></div></div>
   <h2>Revenus encaissés par catégorie</h2>${byKind.map(r => `<p>${L.esc(r.kind)} : ${L.money(r.s)}</p>`).join('') || '<p>Aucun revenu encaissé.</p>'}
   <p class="muted">Les commissions ne sont pas suivies en montant : aucun revenu partenaire n’est comptabilisé.</p>
-  <h2>Ajouter une dépense</h2><form method="POST" action="/admin/finances/depense" class="card"><label>Libellé<input name="label" required></label><label>Montant (€)<input name="amount" type="number" step="0.01" required></label><label>Catégorie<select name="category"><option>hébergement</option><option>api</option><option>fournisseur</option><option>paiement</option><option>logiciel</option><option>publicité</option><option>remboursement</option><option>autre</option></select></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
-  ${expRows.map(e => `<p>${L.esc(e.label)} · ${L.money(e.amount)} · ${L.esc(e.category)} · ${L.esc(e.created_at)}</p>`).join('')}
+  <h2>Ajouter une dépense</h2><form method="POST" action="/admin/finances/depense" class="card"><label>Libellé<input name="label" maxlength="200" required></label><label>Montant (€)<input name="amount" type="number" min="0" max="100000000" step="0.01" required></label><label>Catégorie<select name="category">${EXPENSE_CATEGORIES.map(c => `<option>${L.esc(c)}</option>`).join('')}</select></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
+  <h2>Dépenses enregistrées (${expRows.length} / ${allExp.length})</h2>
+  <form method="GET" action="/admin/finances" class="card quote-search"><div class="search-two"><label>Rechercher une dépense<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}"></label><label>Catégorie<select name="category">${option('', 'Toutes', filters.category)}${EXPENSE_CATEGORIES.map(c => option(c, c, filters.category)).join('')}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/admin/finances">Effacer les filtres</a></div></form>
+  ${expRows.map(e => `<div class="card"><p>${L.esc(e.label)} · ${L.money(e.amount)} · ${L.esc(e.category)} · ${L.esc(e.created_at)}</p><form method="POST" action="/admin/finances/depense/${e.id}/supprimer" onsubmit="return confirm('Supprimer cette dépense ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div>`).join('') || '<p>Aucune dépense.</p>'}
   <h2>Simulateur de revenus (illustratif)</h2><p>Les montants sont des hypothèses et ne modifient pas les finances réelles. La commission partenaire est incluse seulement dans le scénario et ne signifie pas qu’un contrat existe.</p>
   <form class="card" id="scenarioForm">
-  ${[['sites','Sites vendus',5],['sitePrice','Prix par site (€)',getPricing().site_pro],['starter','Abonnés Starter',50],['starterPrice','Prix Starter (€)',getPricing().plan_starter],['pro','Abonnés Pro',30],['proPrice','Prix Pro (€)',getPricing().plan_pro],['business','Abonnés Business',10],['businessPrice','Prix Business (€)',getPricing().plan_business],['packs','Packs de crédits',50],['packPrice','Prix par pack (€)',getPricing().credits_300],['partners','Ventes partenaires',20],['partnerPrice','Valeur moyenne d’une vente partenaire (€)',20],['commission','Commission hypothétique (%)',getPricing().commission_marketplace],['direct','Coûts directs (€)',0],['overhead','Autres dépenses (€)',0],['refunds','Remboursements (€)',0]].map(([id,label,value])=>`<label>${label}<input type="number" min="0" step="any" name="${id}" value="${L.esc(value)}" required></label>`).join('')}
+  ${[['sites','Sites vendus',5],['sitePrice','Prix par site (€)',getPricing().site_pro],['starter','Abonnés Starter',50],['starterPrice','Prix Starter (€)',getPricing().plan_starter],['pro','Abonnés Pro',30],['proPrice','Prix Pro (€)',getPricing().plan_pro],['business','Abonnés Business',10],['businessPrice','Prix Business (€)',getPricing().plan_business],['packs','Packs de crédits',50],['packPrice','Prix par pack (€)',getPricing().credits_300],['partners','Ventes partenaires',20],['partnerPrice','Valeur moyenne d’une vente partenaire (€)',20],['commission','Commission hypothétique (%)',getPricing().commission_marketplace],['direct','Coûts directs (€)',0],['overhead','Autres dépenses (€)',0],['refunds','Remboursements (€)',0]].map(([id,label,value])=>`<label>${label}<input name="${id}" type="number" min="0" step="any" value="${L.esc(value)}" required></label>`).join('')}
   <button class="btn btn-primary" type="submit">Calculer</button><div id="scenarioResult" role="status" aria-live="polite"></div><p class="muted">Marge indicative = revenus − remboursements − coûts directs. Résultat avant impôts = marge − autres dépenses. Ce n’est ni une prévision garantie ni le bénéfice net.</p></form><script src="/simulator.js" defer></script>`);
 });
 app.post('/admin/finances/depense', requireAdmin, (req, res) => {
   const { label, amount, category } = req.body;
-  if (typeof label !== 'string' || !label.trim() || label.length > 200 || typeof amount !== 'string' || !amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) < 0 || !['hébergement','api','fournisseur','paiement','logiciel','publicité','remboursement','autre'].includes(category)) return res.status(400).send('Dépense invalide.');
-  db.prepare('INSERT INTO expenses (label, amount, category) VALUES (?, ?, ?)').run(label.trim(), Number(amount), category);
+  if (typeof label !== 'string' || !label.trim() || label.length > 200 || typeof amount !== 'string' || !amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) < 0 || Number(amount) > 100000000 || !EXPENSE_CATEGORIES.includes(category)) return res.status(400).send('Dépense invalide.');
+  db.prepare('INSERT INTO expenses (label, amount, category) VALUES (?, ?, ?)').run(label.trim(), Math.round(Number(amount) * 100) / 100, category);
+  audit(req.user.id, 'dépense ajoutée');
   res.redirect('/admin/finances');
 });
+app.post('/admin/finances/depense/:id/supprimer', requireAdmin, (req, res) => {
+  const result = db.prepare('DELETE FROM expenses WHERE id = ?').run(req.params.id);
+  if (!result.changes) return res.status(404).send('Dépense introuvable.');
+  audit(req.user.id, 'dépense supprimée');
+  res.redirect('/admin/finances');
+});
+function validPartnerFields(body) {
+  let url;
+  try { url = new URL(body.url); if (url.protocol !== 'https:' || url.username || url.password) throw new Error(); } catch { return null; }
+  const { name = '', category = '', description = '', price = '', commission_rate = '0', commission_status = 'non confirmé' } = body;
+  if ([name, category, description, price, commission_rate].some(x => typeof x !== 'string' || x.length > 5000) || !name.trim() || name.length > 160 || !['non confirmé', 'confirmé'].includes(commission_status) || !Number.isFinite(Number(commission_rate)) || Number(commission_rate) < 0 || Number(commission_rate) > 100) return null;
+  return { name: name.trim(), category: category.trim(), description, price: price.trim(), url: url.href, commission_rate: Number(commission_rate), commission_status };
+}
 app.get('/admin/partenaires', requireAdmin, (req, res) => {
   const rows = db.prepare('SELECT * FROM partners ORDER BY id DESC').all();
-  appPage(req, res, 'Admin — Partenaires', `<h1>Partenaires</h1><form method="POST" action="/admin/partenaires/ajouter" class="card"><h3>Ajouter un partenaire</h3><label>Nom<input name="name" required></label><label>Catégorie<input name="category"></label><label>Description<textarea name="description"></textarea></label><label>Prix affiché<input name="price"></label><label>URL<input name="url" placeholder="https://…"></label><label>Taux de commission (%)<input name="commission_rate" type="number" step="0.1" value="0"></label><label>Statut commission<select name="commission_status"><option>non confirmé</option><option>confirmé</option></select></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
-  ${rows.map(r => `<div class="card"><h3>${L.esc(r.name)}</h3><p>${L.esc(r.description)} · ${L.esc(r.price)} · Commission : ${L.esc(r.commission_rate)} % (${L.esc(r.commission_status)})</p><form method="POST" action="/admin/partenaires/${r.id}/supprimer" onsubmit="return confirm('Supprimer ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div>`).join('') || '<p>Aucun partenaire.</p>'}`);
+  appPage(req, res, 'Admin — Partenaires', `<h1>Partenaires</h1><form method="POST" action="/admin/partenaires/ajouter" class="card"><h3>Ajouter un partenaire</h3><label>Nom<input name="name" maxlength="160" required></label><label>Catégorie<input name="category" maxlength="160"></label><label>Description<textarea name="description" maxlength="5000"></textarea></label><label>Prix affiché<input name="price" maxlength="160"></label><label>URL<input name="url" placeholder="https://…" required></label><label>Taux de commission (%)<input name="commission_rate" type="number" min="0" max="100" step="0.1" value="0"></label><label>Statut commission<select name="commission_status"><option>non confirmé</option><option>confirmé</option></select></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
+  ${rows.map(r => `<div class="card"><h3>${L.esc(r.name)}</h3><p>${L.esc(r.category)} · ${L.esc(r.description)} · ${L.esc(r.price)} · Commission : ${L.esc(r.commission_rate)} % (${L.esc(r.commission_status)})</p><details><summary>Modifier</summary><form method="POST" action="/admin/partenaires/${r.id}/modifier"><label>Nom<input name="name" maxlength="160" value="${L.esc(r.name)}" required></label><label>Catégorie<input name="category" maxlength="160" value="${L.esc(r.category)}"></label><label>Description<textarea name="description" maxlength="5000">${L.esc(r.description)}</textarea></label><label>Prix affiché<input name="price" maxlength="160" value="${L.esc(r.price)}"></label><label>URL<input name="url" value="${L.esc(r.url)}" required></label><label>Taux de commission (%)<input name="commission_rate" type="number" min="0" max="100" step="0.1" value="${L.esc(r.commission_rate)}"></label><label>Statut commission<select name="commission_status"><option ${r.commission_status === 'non confirmé' ? 'selected' : ''}>non confirmé</option><option ${r.commission_status === 'confirmé' ? 'selected' : ''}>confirmé</option></select></label><button class="btn">Enregistrer</button></form></details><form method="POST" action="/admin/partenaires/${r.id}/supprimer" onsubmit="return confirm('Supprimer ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div>`).join('') || '<p>Aucun partenaire.</p>'}`);
 });
 app.post('/admin/partenaires/ajouter', requireAdmin, (req, res) => {
-  let url; try { url = new URL(req.body.url); if (url.protocol !== 'https:' || url.username || url.password) throw new Error(); } catch { return res.status(400).send('URL HTTPS du fournisseur requise.'); }
-  const { name = '', category = '', description = '', price = '', commission_rate = '0', commission_status = 'non confirmé' } = req.body;
-  if ([name, category, description, price, commission_rate].some(x => typeof x !== 'string' || x.length > 5000) || !name.trim() || !['non confirmé','confirmé'].includes(commission_status) || !Number.isFinite(Number(commission_rate)) || Number(commission_rate) < 0 || Number(commission_rate) > 100) return res.status(400).send('Offre partenaire invalide.');
-  db.prepare('INSERT INTO partners (name, category, description, price, url, commission_rate, commission_status) VALUES (?, ?, ?, ?, ?, ?, ?)').run(name.trim(), category, description, price, url.href, Number(commission_rate), commission_status);
+  const partner = validPartnerFields(req.body);
+  if (!partner) return res.status(400).send('Offre partenaire ou URL HTTPS invalide.');
+  db.prepare('INSERT INTO partners (name, category, description, price, url, commission_rate, commission_status) VALUES (?, ?, ?, ?, ?, ?, ?)').run(partner.name, partner.category, partner.description, partner.price, partner.url, partner.commission_rate, partner.commission_status);
+  res.redirect('/admin/partenaires');
+});
+app.post('/admin/partenaires/:id/modifier', requireAdmin, (req, res) => {
+  const partner = validPartnerFields(req.body);
+  if (!partner) return res.status(400).send('Offre partenaire ou URL HTTPS invalide.');
+  const result = db.prepare('UPDATE partners SET name = ?, category = ?, description = ?, price = ?, url = ?, commission_rate = ?, commission_status = ? WHERE id = ?').run(partner.name, partner.category, partner.description, partner.price, partner.url, partner.commission_rate, partner.commission_status, req.params.id);
+  if (!result.changes) return res.status(404).send('Partenaire introuvable.');
   res.redirect('/admin/partenaires');
 });
 app.post('/admin/partenaires/:id/supprimer', requireAdmin, (req, res) => {
@@ -1445,19 +1688,45 @@ app.post('/admin/partenaires/:id/supprimer', requireAdmin, (req, res) => {
   res.redirect('/admin/partenaires');
 });
 app.get('/admin/support', requireAdmin, (req, res) => {
-  const rows = db.prepare('SELECT t.*, u.email FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id ORDER BY t.id DESC').all();
-  appPage(req, res, 'Admin — Support', `<h1>Demandes de support</h1><p>Les réponses sont visibles dans l’espace du client ; aucun email n’est envoyé. Les messages de visiteurs doivent être traités via leur adresse de contact.</p>${rows.map(t => `<div class="card"><h3>${L.esc(t.subject)}</h3><p>${L.esc(t.email || 'visiteur')} · ${L.esc(t.category)} · ${L.esc(t.status)}</p>${ticketThread(t)}${t.user_id ? `<form method="POST" action="/admin/support/${t.id}/repondre"><label>Réponse<textarea name="reply" maxlength="5000" required></textarea></label><button class="btn btn-primary" type="submit">Répondre et clôturer</button></form>` : ''}</div>`).join('') || '<p>Aucune demande.</p>'}`);
+  let filters;
+  try { filters = W.parseFilters(req.query, { status: W.SUPPORT_STATUSES, kind: ['clients', 'visiteurs'] }); }
+  catch { return res.status(400).send('Filtres de support invalides.'); }
+  const all = db.prepare('SELECT t.*, u.email FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id ORDER BY t.id DESC').all();
+  const qNorm = W.normalize(filters.q);
+  const found = all.filter(t => (!filters.status || t.status === filters.status) && (!filters.kind || (filters.kind === 'clients' ? t.user_id > 0 : t.user_id === 0)) && (!qNorm || [t.subject, t.email || 'visiteur', t.category, t.message].some(x => W.normalize(x).includes(qNorm))));
+  const result = W.paginate(found, filters.page, all.length);
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const pageLink = n => '/admin/support?' + new URLSearchParams({ q: filters.q, status: filters.status, kind: filters.kind, page: String(n) }).toString();
+  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de support">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
+  appPage(req, res, 'Admin — Support', `<h1>Demandes de support</h1><p>Les réponses sont visibles dans l’espace du client ; aucun email n’est envoyé. Les messages de visiteurs doivent être traités via leur adresse de contact.</p>
+  <form method="GET" action="/admin/support" class="card quote-search"><div class="quote-search-fields"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Sujet, email ou message"></label><label>Statut<select name="status">${option('', 'Tous', filters.status)}${W.SUPPORT_STATUSES.map(x => option(x, x, filters.status)).join('')}</select></label><label>Origine<select name="kind">${option('', 'Toutes', filters.kind)}${option('clients', 'Comptes clients', filters.kind)}${option('visiteurs', 'Visiteurs (/contact)', filters.kind)}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/admin/support">Effacer les filtres</a></div><p role="status">${result.count} demande(s) sur ${result.total} · page ${result.page} / ${result.pages}</p></form>
+  ${result.rows.map(t => `<div class="card"><h3>${L.esc(t.subject)}</h3><p>${L.esc(t.email || 'visiteur')} · ${L.esc(t.category)} · <strong>${L.esc(t.status)}</strong> · ${L.esc(t.created_at || '')}</p>${ticketThread(t)}${t.user_id ? `<form method="POST" action="/admin/support/${t.id}/repondre"><label>Réponse<textarea name="reply" maxlength="5000" required></textarea></label><button class="btn btn-primary" type="submit">Répondre et clôturer</button></form>` : ''}<form method="POST" action="/admin/support/${t.id}/statut" class="inline-action-form"><label>Statut<select name="status">${W.SUPPORT_STATUSES.map(x => `<option ${t.status === x ? 'selected' : ''}>${L.esc(x)}</option>`).join('')}</select></label><button class="btn" type="submit">Mettre à jour</button></form></div>`).join('') || (result.total ? '<p>Aucune demande ne correspond à ces filtres.</p>' : '<p>Aucune demande.</p>')}${pagination}`);
 });
 app.post('/admin/support/:id/repondre', requireAdmin, (req, res) => {
   const ticket = db.prepare('SELECT id FROM support_tickets WHERE id = ? AND user_id != 0').get(req.params.id);
   if (!ticket) return res.status(404).send('Demande introuvable.');
   if (typeof req.body.reply !== 'string' || !req.body.reply.trim() || req.body.reply.length > 5000) return res.status(400).send('Réponse invalide.');
-  db.prepare("INSERT INTO ticket_messages (ticket_id, sender, message) VALUES (?, 'admin', ?)").run(ticket.id, req.body.reply.trim());
-  db.prepare("UPDATE support_tickets SET status = 'résolu' WHERE id = ?").run(ticket.id);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare("INSERT INTO ticket_messages (ticket_id, sender, message) VALUES (?, 'admin', ?)").run(ticket.id, req.body.reply.trim());
+    db.prepare("UPDATE support_tickets SET status = 'résolu' WHERE id = ?").run(ticket.id);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
+  res.redirect('/admin/support');
+});
+app.post('/admin/support/:id/statut', requireAdmin, (req, res) => {
+  if (!W.SUPPORT_STATUSES.includes(req.body.status)) return res.status(400).send('Statut invalide.');
+  const result = db.prepare('UPDATE support_tickets SET status = ? WHERE id = ?').run(req.body.status, req.params.id);
+  if (!result.changes) return res.status(404).send('Demande introuvable.');
   res.redirect('/admin/support');
 });
 app.get('/admin/parametres', requireAdmin, (req, res) => {
-  appPage(req, res, 'Admin — Paramètres', `<h1>Intégrations</h1><p>Paiement réel, fournisseur IA et publication non intégrés. La réinitialisation SMTP et le paiement Stripe en mode test peuvent être configurés par variables d’environnement et doivent être vérifiés avant toute utilisation. Aucun secret ne doit être saisi dans l’interface.</p><a href="/admin/tarifs">Modifier les tarifs indicatifs</a>`);
+  const smtp = Mail.isConfigured() ? 'configuré (à vérifier en conditions réelles)' : 'non configuré';
+  const stripe = Payments.isConfigured() ? 'mode test configuré (aucun encaissement réel)' : 'non configuré';
+  const demo = process.env.DEMO_EPHEMERAL === 'true' ? 'actif (base éphémère)' : 'inactif';
+  appPage(req, res, 'Admin — Paramètres', `<h1>Intégrations et état système</h1><p>Paiement réel, fournisseur IA et publication de sites non intégrés. Aucun secret ne doit être saisi dans l’interface.</p>
+  <div class="card"><ul><li><strong>Messagerie SMTP (réinitialisation) :</strong> ${smtp}</li><li><strong>Stripe (tests uniquement) :</strong> ${stripe}</li><li><strong>Mode invité démo :</strong> ${demo}</li><li><strong>Environnement Node :</strong> ${L.esc(process.env.NODE_ENV || 'development')}</li></ul></div>
+  <a class="btn btn-ghost" href="/admin/tarifs">Modifier les tarifs indicatifs</a>`);
 });
 
 app.use((req, res) => res.status(404).send('Page introuvable. <a href="/">Retour à l’accueil</a>'));

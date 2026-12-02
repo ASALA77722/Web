@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node tests/motion.js && node tests/quotes.js && node tests/quote-list.js && node tests/quote-profile.js && node tests/invoices.js && node tests/invoice-race.js && node tests/reservation-list.js && node tests/reservations.js && node tests/passport.js && node tests/integration.js && node tests/migration.js && node tests/recovery.js && node tests/wizard-race.js && node tests/quote-share-race.js && node tests/mail-integration.js && node tests/payment-integration.js && node tests/backup.js && node tests/encrypted-backup.js && node tests/production.js && node tests/stress.js && node tests/render-preview.js",
+    "test": "node tests/motion.js && node tests/quotes.js && node tests/quote-list.js && node tests/quote-profile.js && node tests/invoices.js && node tests/invoice-race.js && node tests/reservation-list.js && node tests/reservations.js && node tests/boutique.js && node tests/workspace-modules.js && node tests/passport.js && node tests/integration.js && node tests/migration.js && node tests/recovery.js && node tests/wizard-race.js && node tests/quote-share-race.js && node tests/mail-integration.js && node tests/payment-integration.js && node tests/backup.js && node tests/encrypted-backup.js && node tests/production.js && node tests/stress.js && node tests/render-preview.js",
     "backup": "node scripts/backup.js",
     "backup:encrypted": "node scripts/encrypted-backup.js",
     "restore:encrypted": "node scripts/encrypted-restore.js",

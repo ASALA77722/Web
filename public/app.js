@@ -164,3 +164,22 @@ if ('IntersectionObserver' in window && !reducedMotion?.matches && document.docu
   }), {threshold:.08});
   document.querySelectorAll('.home-intro,.feature-editorial,.tools-grid,.management,.home-final,.pricing-section').forEach(el => revealObserver.observe(el));
 }
+
+// Copie locale sans script inline (outils de texte et partage).
+document.addEventListener('click', event => {
+  const btn = event.target.closest('[data-copy-btn]');
+  if (!btn) return;
+  const box = btn.closest('.card') || btn.parentElement;
+  const pre = box?.querySelector('pre');
+  if (!pre) return;
+  const text = pre.innerText;
+  const confirm = () => {
+    const prev = btn.dataset.prevLabel || btn.textContent;
+    btn.dataset.prevLabel = prev;
+    btn.textContent = 'Copié';
+    setTimeout(() => { btn.textContent = prev; }, 1800);
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(confirm).catch(() => {});
+  }
+});

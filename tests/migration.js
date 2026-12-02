@@ -41,6 +41,7 @@ try {
   assert.equal(section.title,'Ancienne section');assert.equal(section.font,'sans');assert.equal(section.spacing,24);
   assert.ok(db.prepare('PRAGMA table_info(reservations)').all().some(c=>c.name==='duration'));
   assert.ok(db.prepare('PRAGMA table_info(reservations)').all().some(c=>c.name==='phone'));
+  assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='text_generations'").get());
   const oldReservation=db.prepare('SELECT * FROM reservations WHERE id = 5').get();assert.equal(oldReservation.service,'Coupe historique');assert.equal(oldReservation.phone,'');assert.equal(oldReservation.duration,0);
   const editor=require('../editor'); editor.mutate(3,()=>{db.prepare('UPDATE site_sections SET title = ? WHERE id = 1').run('Modifiée');return true});
   assert.ok(editor.history(3,-1));assert.equal(db.prepare('SELECT title FROM site_sections WHERE id = 1').get().title,'Ancienne section');

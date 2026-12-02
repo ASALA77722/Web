@@ -12,6 +12,8 @@ if (DB_PATH !== ':memory:') {
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
 
+db.exec('BEGIN IMMEDIATE');
+try {
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -194,6 +196,16 @@ CREATE TABLE IF NOT EXISTS documents (
   content TEXT DEFAULT '',
   created_at TEXT DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS text_generations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  type TEXT DEFAULT '',
+  sujet TEXT DEFAULT '',
+  benefice TEXT DEFAULT '',
+  result TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS text_generations_user ON text_generations(user_id, id);
 CREATE TABLE IF NOT EXISTS credit_tx (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
@@ -299,6 +311,11 @@ CREATE TABLE IF NOT EXISTS test_payment_sessions (
   stripe_id TEXT UNIQUE, checkout_url TEXT, status TEXT NOT NULL DEFAULT 'création', created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS test_payment_events (event_id TEXT PRIMARY KEY, offer_id INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+db.exec('COMMIT');
+} catch (err) {
+  try { db.exec('ROLLBACK'); } catch (_) {}
+  throw err;
+}
 
 // Tarifs par défaut (administrables depuis /admin/tarifs)
 const DEFAULT_PRICING = {
