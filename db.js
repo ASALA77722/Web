@@ -9,10 +9,20 @@ if (DB_PATH !== ':memory:') {
   try { const fd = fs.openSync(DB_PATH, 'wx', 0o600); fs.closeSync(fd); }
   catch (err) { if (err.code !== 'EEXIST') throw err; }
 }
-const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+const db = new DatabaseSync(DB_PATH, { timeout: 5000 });
+function runWithBusyRetry(fn) {
+  const sab = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 40; i++) {
+    try { return fn(); }
+    catch (err) {
+      if (err && err.errcode === 5 && i < 39) Atomics.wait(sab, 0, 0, 50);
+      else throw err;
+    }
+  }
+}
+runWithBusyRetry(() => db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;'));
 
-db.exec('BEGIN IMMEDIATE');
+runWithBusyRetry(() => db.exec('BEGIN IMMEDIATE'));
 try {
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (

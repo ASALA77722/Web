@@ -64,19 +64,28 @@
     canvas.width = w;
     canvas.height = h;
 
-    ctx.fillStyle = bgInput?.value || '#2563eb';
+    ctx.fillStyle = bgInput?.value || '#18253c';
     ctx.fillRect(0, 0, w, h);
+
+    // Cadre architectural sobre assorti à la couleur du texte
+    ctx.save();
+    ctx.strokeStyle = fgInput?.value || '#ffffff';
+    ctx.globalAlpha = 0.25;
+    ctx.lineWidth = Math.max(2, Math.round(w * 0.0025));
+    const pad = Math.round(Math.min(w, h) * 0.045);
+    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
+    ctx.restore();
 
     ctx.fillStyle = fgInput?.value || '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const maxW = w * 0.86;
-    const titleSize = Math.round(w * 0.056);
-    const titleLh = Math.round(titleSize * 1.2);
-    const subSize = Math.round(w * 0.028);
-    const subLh = Math.round(subSize * 1.3);
-    const gap = Math.round(w * 0.032);
+    const maxW = w * 0.80;
+    const titleSize = Math.round(Math.min(w, h * 1.6) * 0.055);
+    const titleLh = Math.round(titleSize * 1.24);
+    const subSize = Math.round(Math.min(w, h * 1.6) * 0.028);
+    const subLh = Math.round(subSize * 1.35);
+    const gap = Math.round(h * 0.045);
 
     ctx.font = 'bold ' + titleSize + 'px sans-serif';
     const titleLines = wrapLines(titleInput?.value, maxW);
@@ -109,6 +118,14 @@
       }
     }
   }
+
+  document.querySelectorAll('[data-studio-palette]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (bgInput && btn.dataset.bg) bgInput.value = btn.dataset.bg;
+      if (fgInput && btn.dataset.fg) fgInput.value = btn.dataset.fg;
+      draw();
+    });
+  });
 
   [titleInput, subInput, bgInput, fgInput, sizeSelect].forEach(el => {
     el?.addEventListener('input', draw);

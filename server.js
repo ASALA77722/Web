@@ -23,6 +23,7 @@ const Invoice = require('./invoices');
 const InvoicePages = require('./invoice-pages');
 const ReservationList = require('./reservation-list');
 const W = require('./workspace-list');
+const I18n = require('./i18n');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -111,18 +112,42 @@ function requireAdmin(req, res, next) {
   req.user = u; next();
 }
 function page(req, res, title, body, opts = {}) {
+  const prefs = I18n.getPrefs(req);
+  if (req.query && (req.query.lang === 'fr' || req.query.lang === 'en')) {
+    res.append('Set-Cookie', `lang=${req.query.lang}; Path=/; SameSite=Lax; ${process.env.BASE_URL?.startsWith('https://') ? 'Secure; ' : ''}Max-Age=31536000`);
+  }
   const pricing = getPricing();
-  res.send(V.layout({ title, body, user: currentUser(req), pricing, ...opts }));
+  const html = V.layout({ title, body, user: currentUser(req), pricing, prefs, ...opts });
+  res.send(I18n.localizeHtml(html, prefs.lang));
 }
 function appPage(req, res, title, body, opts = {}) {
   const u = req.user;
   const links = [['/app', 'Vue d’ensemble'], ['/app/projets', 'Mes projets de site'], ['/app/gestion-projets', 'Projets & tâches'], ['/app/clients', 'Clients'], ['/app/devis', 'Devis'], ['/app/factures', 'Factures'], ['/app/reservations', 'Réservations'], ['/app/boutique', 'Boutique'], ['/app/outils', 'Outils de texte'], ['/app/studio', 'Studio graphique'], ['/app/documents', 'Documents'], ['/app/abonnement', 'Abonnement'], ['/app/commandes', 'Commandes'], ['/app/support', 'Assistance'], ['/app/parametres', 'Paramètres']];
   const adminLink = u.role === 'admin' ? '<a href="/admin">⚙ Administration</a>' : '';
-  const body2 = `<div class="app-shell"><aside class="app-side"><strong>Mon espace</strong><p class="muted">${L.esc(u.name || u.email)} · ${L.esc(u.plan)}</p><p class="muted">Crédits de texte : <strong>${u.credits}</strong></p><details class="app-menu" id="appMenu" open><summary>Navigation de l’espace</summary><div class="app-menu-links">${links.map(l => `<a ${req.path === l[0] ? 'aria-current="page"' : ''} href="${l[0]}">${l[1]}</a>`).join('')}${adminLink}${u.is_guest ? '<p class="muted">Espace invité temporaire</p>' : '<form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>'}</div></details></aside><div class="app-main"><div class="app-motion-header"><div><span class="section-index">VOTRE ESPACE DE TRAVAIL</span><span class="app-motion-line" aria-hidden="true"></span></div>${V.appMotion(req.path)}</div>${body}</div></div>`;
+  const breadcrumb = req.path !== '/app' ? `<nav class="app-breadcrumb" aria-label="Fil d’Ariane"><span>Vous êtes ici : <strong>${L.esc(title)}</strong></span><a class="btn btn-ghost" href="/app">← Retour au tableau de bord</a></nav>` : '';
+  const body2 = `<div class="app-shell"><aside class="app-side"><strong>Mon espace</strong><p class="muted">${L.esc(u.name || u.email)} · ${L.esc(u.plan)}</p><p class="muted">Crédits de texte : <strong>${u.credits}</strong></p><details class="app-menu" id="appMenu" open><summary>Navigation de l’espace</summary><div class="app-menu-links">${links.map(l => `<a ${req.path === l[0] ? 'aria-current="page"' : ''} href="${l[0]}">${l[1]}</a>`).join('')}${adminLink}${u.is_guest ? '<p class="muted">Espace invité temporaire</p>' : '<form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>'}</div></details></aside><div class="app-main"><div class="app-motion-header"><div><span class="section-index">VOTRE ESPACE DE TRAVAIL</span><span class="app-motion-line" aria-hidden="true"></span></div>${V.appMotion(req.path)}</div>${breadcrumb}${body}</div></div>`;
   page(req, res, title, body2, opts);
 }
 function audit(userId, action) { db.prepare('INSERT INTO audit_events (user_id,action) VALUES (?,?)').run(userId,action); }
 const msg = (t, ok = true) => `<div class="${ok ? 'alert ok' : 'alert err'}">${L.esc(t)}</div>`;
+
+// Préférences d'affichage et de langue sans JS obligatoire (redirection interne uniquement).
+app.get('/preferences', (req, res) => {
+  const secure = process.env.BASE_URL?.startsWith('https://') ? 'Secure; ' : '';
+  if (req.query.lang === 'fr' || req.query.lang === 'en') res.append('Set-Cookie', `lang=${req.query.lang}; Path=/; SameSite=Lax; ${secure}Max-Age=31536000`);
+  if (req.query.theme === 'light' || req.query.theme === 'dark') res.append('Set-Cookie', `theme=${req.query.theme}; Path=/; SameSite=Lax; ${secure}Max-Age=31536000`);
+  if (req.query.read === 'normal' || req.query.read === 'large') res.append('Set-Cookie', `read=${req.query.read}; Path=/; SameSite=Lax; ${secure}Max-Age=31536000`);
+  if (req.query.motion === 'on' || req.query.motion === 'off') res.append('Set-Cookie', `motion=${req.query.motion}; Path=/; SameSite=Lax; ${secure}Max-Age=31536000`);
+  let back = '/';
+  try {
+    const ref = req.get('Referer');
+    if (ref) {
+      const u = new URL(ref);
+      if (u.host === req.get('Host') && u.pathname.startsWith('/') && !u.pathname.startsWith('//')) back = u.pathname + u.search;
+    }
+  } catch {}
+  res.redirect(back);
+});
 
 // ================= PAGES PUBLIQUES =================
 app.get('/', (req, res) => page(req, res, 'Accueil', V.homePage(getPricing()), { active: 'accueil' }));
@@ -451,6 +476,15 @@ app.get('/app', requireAuth, (req, res) => {
     ['factures','Factures','/app/factures'], ['resa','Réservations','/app/reservations'], ['produits','Produits','/app/boutique']
   ];
   appPage(req, res, 'Tableau de bord', `<section class="overview-hero"><div><span class="section-index">VOTRE ACTIVITÉ / EN UN COUP D’ŒIL</span><h1>Vue d’ensemble</h1><p>Bonjour ${L.esc(u.name || u.email)} — offre ${L.esc(u.plan)} · ${u.credits} crédits de texte</p><a class="btn btn-primary" href="#mes-services">Choisir un service <span aria-hidden="true">↓</span></a></div><div class="overview-orbit" aria-hidden="true"><span>${V.brandStar()}</span><i></i><i></i></div></section>
+  <section aria-labelledby="quick-guide-title">
+    <div class="overview-section-heading"><div><span class="section-index">DÉMARRAGE RAPIDE</span><h2 id="quick-guide-title">Que souhaitez-vous faire aujourd’hui&nbsp;?</h2></div><span class="muted">Accès directs simples pour démarrer sans chercher</span></div>
+    <div class="quick-guide-grid">
+      <a class="quick-guide-card" href="/app/projets"><strong>Créer ou modifier mon site</strong><span>Éditeur visuel simple, aperçu plein écran ou guide en 12 étapes.</span></a>
+      <a class="quick-guide-card" href="/app/devis"><strong>Préparer un devis ou une facture</strong><span>Calcul automatique des montants et aperçu prêt à imprimer.</span></a>
+      <a class="quick-guide-card" href="/app/clients"><strong>Suivre mes clients & rendez-vous</strong><span>Fiches clients, rappels visuels et page publique de réservation.</span></a>
+      <a class="quick-guide-card" href="/app/outils"><strong>Rédiger un texte ou créer un visuel</strong><span>Modèles de textes prêts et Studio graphique avec export PNG.</span></a>
+    </div>
+  </section>
   <div class="overview-section-heading"><div><span class="section-index">VOTRE ESPACE</span><h2>L’essentiel, en un regard.</h2></div><span class="muted">DONNÉES DE VOTRE COMPTE</span></div>
   <div class="overview-stats">${statLinks.map(([key,label,url],i) => `<a class="overview-stat" href="${url}"><span class="overview-stat-top"><span>0${i+1} / ${L.esc(label)}</span><span aria-hidden="true">↗</span></span><strong>${stats[key]}</strong><span class="overview-stat-bottom">Voir ${L.esc(label.toLowerCase())}</span></a>`).join('')}</div>
   <div class="overview-lower"><section class="card overview-followups"><span class="section-index">À SUIVRE</span><h2>Prochains suivis clients</h2><p class="muted">Dates en UTC. Rappels visibles ici uniquement : aucun message automatique.</p>${followups.map(c=>`<p><strong>${L.esc(c.name)}</strong> · ${L.esc(c.next_action)} · ${L.esc(c.followup_date)}${c.followup_date < today ? ' — en retard' : c.followup_date === today ? ' — aujourd’hui' : ''}</p>`).join('') || '<p>Aucun suivi planifié.</p>'}<a class="text-link" href="/app/clients">Organiser mes clients ↗</a></section>
@@ -459,8 +493,13 @@ app.get('/app', requireAuth, (req, res) => {
 app.get('/app/projets', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC').all(req.user.id);
   appPage(req, res, 'Mes projets', `<h1>Mes projets</h1>${req.query.ok ? msg('Demande de devis envoyée et projet enregistré.') : ''}
-  <a class="btn btn-primary" href="/configurateur">+ Nouveau projet de site</a>
-  ${rows.map(p => `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.esc(p.sector)} · ${L.esc(p.site_type)} · Statut : ${L.esc(p.status)} · Estimation : ${L.money(Passport.estimateForProject(p, getPricing()).estimate.total)}</p><div class="cta-row">${p.status !== 'brouillon' && Payments.isConfigured() ? `<a class="btn" href="/app/projets/${p.id}/offre-test">Offre de paiement test</a>` : ''}${p.status === 'brouillon' ? `<a class="btn btn-ghost" href="/configurateur?projet=${p.id}&etape=${p.wizard_step}">Reprendre à l’étape ${p.wizard_step}</a>` : '<span class="muted">Demande transmise : contactez le support pour toute modification.</span>'}<a class="btn btn-ghost" href="/app/projets/${p.id}/passeport">Passeport de projet</a><a class="btn btn-ghost" href="/app/projets/${p.id}/editeur">Éditeur</a>${p.status === 'brouillon' ? `<form method="POST" action="/app/projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form>` : ''}</div></div>`).join('') || '<p>Aucun projet pour le moment.</p>'}`);
+  <div class="cta-row"><a class="btn btn-primary" href="/configurateur">+ Nouveau projet de site</a><form method="POST" action="/app/projets/rapide"><button class="btn btn-outline" type="submit">Créer un site rapidement (accès direct à l’éditeur)</button></form></div>
+  ${rows.map(p => `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.esc(p.sector)} · ${L.esc(p.site_type)} · Statut : ${L.esc(p.status)} · Estimation : ${L.money(Passport.estimateForProject(p, getPricing()).estimate.total)}</p><div class="cta-row">${p.status !== 'brouillon' && Payments.isConfigured() ? `<a class="btn" href="/app/projets/${p.id}/offre-test">Offre de paiement test</a>` : ''}${p.status === 'brouillon' ? `<a class="btn btn-ghost" href="/configurateur?projet=${p.id}&etape=${p.wizard_step}">Reprendre à l’étape ${p.wizard_step}</a>` : '<span class="muted">Demande transmise : contactez le support pour toute modification.</span>'}<a class="btn btn-ghost" href="/app/projets/${p.id}/passeport">Passeport de projet</a><a class="btn btn-primary" href="/app/projets/${p.id}/editeur">Éditeur</a><a class="btn btn-ghost" href="/app/projets/${p.id}/apercu">Aperçu plein écran</a>${p.status === 'brouillon' ? `<form method="POST" action="/app/projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form>` : ''}</div></div>`).join('') || '<p>Aucun projet pour le moment.</p>'}`);
+});
+app.post('/app/projets/rapide', requireAuth, (req, res) => {
+  const name = I18n.getPrefs(req).lang === 'en' ? 'My Website' : 'Mon site vitrine';
+  const info = db.prepare("INSERT INTO projects (user_id, name, sector, objective, site_type, status, wizard_step) VALUES (?, ?, 'Autre', 'Présenter mon entreprise', 'Site vitrine', 'brouillon', 1)").run(req.user.id, name);
+  res.redirect(`/app/projets/${info.lastInsertRowid}/editeur`);
 });
 app.post('/app/projets/:id/supprimer', requireAuth, (req, res) => {
   db.exec('BEGIN IMMEDIATE');
@@ -514,13 +553,23 @@ app.get('/app/projets/:id/editeur', requireAuth, (req, res) => {
   const p = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!p) return res.status(404).send('Projet introuvable.');
   const secs = E.sections(p.id);
-  const fields = (s = {}) => `<label>Titre<input name="title" value="${L.esc(s.title || '')}" maxlength="200" required></label><label>Texte<textarea name="text" maxlength="3000">${L.esc(s.text || '')}</textarea></label><label>Couleur<input type="color" name="color" value="${L.esc(/^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#2563eb')}"></label><label>Image (URL HTTPS)<input name="image_url" value="${L.esc(s.image_url || '')}" placeholder="https://…"></label><label>Texte alternatif de l’image<input name="image_alt" maxlength="200" value="${L.esc(s.image_alt || '')}"></label><label>Texte du bouton (facultatif)<input name="button_text" maxlength="100" value="${L.esc(s.button_text || '')}"></label><label>Lien du bouton (HTTPS, chemin interne ou ancre)<input name="button_url" value="${L.esc(s.button_url || '')}"></label><label>Police<select name="font">${[['sans','Sans-serif'],['serif','Serif'],['mono','Monospace']].map(([k,v])=>`<option value="${k}" ${s.font === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Espacement intérieur (0 à 100 px)<input type="number" min="0" max="100" name="spacing" value="${Number.isInteger(s.spacing) && s.spacing >= 0 && s.spacing <= 100 ? s.spacing : 24}"></label>`;
-  appPage(req, res, 'Éditeur de site', `<h1>Éditeur — ${L.esc(p.name)}</h1><p class="muted">Enregistrez chaque section avant de changer de page. La publication n’est pas intégrée. Le fichier HTML téléchargé peut être hébergé séparément ; les images restent chargées depuis leurs URL.</p>
-  <div class="cta-row"><button class="btn btn-ghost" type="button" id="prevDesktop">Aperçu ordinateur</button><button class="btn btn-ghost" type="button" id="prevMobile">Aperçu mobile</button><a class="btn btn-ghost" href="/app/projets/${p.id}/telecharger-html">Télécharger le HTML</a><form method="POST" action="/app/projets/${p.id}/sections/annuler"><button class="btn" type="submit">Annuler la dernière modification</button></form><form method="POST" action="/app/projets/${p.id}/sections/retablir"><button class="btn" type="submit">Rétablir</button></form></div>
+  const fields = (s = {}) => `<label>Titre<input name="title" value="${L.esc(s.title || '')}" maxlength="200" required></label><label>Texte<textarea name="text" maxlength="3000">${L.esc(s.text || '')}</textarea></label><label>Couleur<input type="color" name="color" value="${L.esc(/^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#18253c')}"></label><label>Image (URL HTTPS)<input name="image_url" value="${L.esc(s.image_url || '')}" placeholder="https://…"></label><label>Texte alternatif de l’image<input name="image_alt" maxlength="200" value="${L.esc(s.image_alt || '')}"></label><label>Texte du bouton (facultatif)<input name="button_text" maxlength="100" value="${L.esc(s.button_text || '')}"></label><label>Lien du bouton (HTTPS, chemin interne ou ancre)<input name="button_url" value="${L.esc(s.button_url || '')}"></label><label>Police<select name="font">${[['sans','Sans-serif'],['serif','Serif'],['mono','Monospace']].map(([k,v])=>`<option value="${k}" ${s.font === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Espacement intérieur (0 à 100 px)<input type="number" min="0" max="100" name="spacing" value="${Number.isInteger(s.spacing) && s.spacing >= 0 && s.spacing <= 100 ? s.spacing : 24}"></label>`;
+  appPage(req, res, 'Éditeur de site', `<h1>Éditeur — ${L.esc(p.name)}</h1><p class="muted">Enregistrez chaque section avant de changer de page. Vous pouvez voir votre site directement dans le navigateur avec « Aperçu plein écran » ou télécharger le HTML.</p>
+  <div class="cta-row"><a class="btn btn-primary" href="/app/projets/${p.id}/apercu">Aperçu plein écran</a><button class="btn btn-ghost" type="button" id="prevDesktop">Aperçu ordinateur</button><button class="btn btn-ghost" type="button" id="prevMobile">Aperçu mobile</button><a class="btn btn-ghost" href="/app/projets/${p.id}/telecharger-html">Télécharger le HTML</a><form method="POST" action="/app/projets/${p.id}/sections/annuler"><button class="btn" type="submit">Annuler la dernière modification</button></form><form method="POST" action="/app/projets/${p.id}/sections/retablir"><button class="btn" type="submit">Rétablir</button></form></div>
+  <div class="card"><h3>Modèles prêts à ajouter en 1 clic</h3><div class="cta-row"><form method="POST" action="/app/projets/${p.id}/sections/modele"><input type="hidden" name="preset" value="accueil"><button class="btn btn-outline" type="submit">Ajouter une section Accueil</button></form><form method="POST" action="/app/projets/${p.id}/sections/modele"><input type="hidden" name="preset" value="services"><button class="btn btn-outline" type="submit">Ajouter une section Services</button></form><form method="POST" action="/app/projets/${p.id}/sections/modele"><input type="hidden" name="preset" value="apropos"><button class="btn btn-outline" type="submit">Ajouter une section À propos</button></form><form method="POST" action="/app/projets/${p.id}/sections/modele"><input type="hidden" name="preset" value="contact"><button class="btn btn-outline" type="submit">Ajouter une section Contact</button></form></div></div>
   ${req.query.historique ? msg('Aucune autre modification à ' + (req.query.historique === 'annuler' ? 'annuler.' : 'rétablir.'), false) : ''}
-  <div id="preview" class="preview">${secs.map(E.renderSection).join('') || '<p class="muted">Ajoutez votre première section ci-dessous.</p>'}</div><h2>Sections</h2>
+  <div id="preview" class="preview">${secs.map(E.renderSection).join('') || '<p class="muted">Ajoutez votre première section ci-dessous ou cliquez sur un modèle ci-dessus.</p>'}</div><h2>Sections</h2>
   ${secs.map(s => `<div class="card"><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/modifier">${fields(s)}<button class="btn btn-primary" type="submit">Enregistrer</button></form><div class="cta-row"><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/monter"><button class="btn" type="submit">↑ Monter</button></form><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/descendre"><button class="btn" type="submit">↓ Descendre</button></form><form method="POST" action="/app/projets/${p.id}/sections/${s.id}/supprimer" onsubmit="return confirm('Supprimer cette section ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form></div></div>`).join('')}
   <form method="POST" action="/app/projets/${p.id}/sections/ajouter" class="card"><h3>Ajouter une section</h3>${fields()}<button class="btn btn-primary" type="submit">Ajouter</button></form>`);
+});
+app.get('/app/projets/:id/apercu', requireAuth, (req, res) => {
+  const p = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!p) return res.status(404).send('Projet introuvable.');
+  const prefs = I18n.getPrefs(req);
+  const secs = E.sections(p.id);
+  const bar = I18n.localizeHtml(`<div class="preview-toolbar"><strong>Aperçu de votre site : ${L.esc(p.name)}</strong><div class="cta-row" style="margin:0"><a class="btn btn-primary" href="/app/projets/${p.id}/editeur">← Retour à l’éditeur</a><a class="btn btn-ghost" href="/app/projets/${p.id}/telecharger-html">Télécharger le HTML</a></div></div>`, prefs.lang);
+  const rendered = secs.map(E.renderSection).join('') || `<section class="card"><p>${prefs.lang === 'en' ? 'No sections added yet. Go back to the editor to add a template block.' : 'Aucune section ajoutée pour le moment. Revenez dans l’éditeur pour ajouter un modèle prêt.'}</p></section>`;
+  res.send(`<!doctype html><html lang="${L.esc(prefs.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${L.esc(p.name)}</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/luxury.css"><style>.site-preview-wrap{max-width:1040px;margin:28px auto;padding:0 18px}.site-section{background:#ffffff;color:#141923;border-radius:12px;box-shadow:0 10px 30px rgba(20,25,35,.06);border:1px solid #d4c8b4}</style></head><body>${bar}<main class="site-preview-wrap">${rendered}</main></body></html>`);
 });
 app.get('/app/projets/:id/telecharger-html', requireAuth, (req, res) => {
   const p = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
@@ -536,6 +585,32 @@ app.use('/app/projets/:id/sections', requireAuth, (req, res, next) => {
   const match = req.path.match(/^\/(\d+)\//);
   if (match && !db.prepare('SELECT id FROM site_sections WHERE id = ? AND project_id = ?').get(match[1], project.id)) return res.status(404).send('Section introuvable.');
   next();
+});
+const SECTION_PRESETS = {
+  fr: {
+    accueil: { title: 'Bienvenue chez nous', text: 'Découvrez notre savoir-faire, nos valeurs et un accompagnement attentif et transparent.', color: '#18253c', font: 'serif', spacing: 36, button_text: 'Nous contacter', button_url: '#contact' },
+    services: { title: 'Nos prestations', text: '• Conseil personnalisé et écoute attentive\n• Devis clair et détaillé sans surprise\n• Suivi sérieux du début à la fin', color: '#825b16', font: 'sans', spacing: 28, button_text: '', button_url: '' },
+    apropos: { title: 'À propos & confiance', text: 'Depuis plusieurs années, nous accompagnons nos clients avec patience, clarté et qualité d’exécution.', color: '#1b4332', font: 'serif', spacing: 28, button_text: '', button_url: '' },
+    contact: { title: 'Contact & horaires', text: 'Ouvert du lundi au vendredi de 9 h à 18 h.\nAppelez-nous ou écrivez-nous pour convenir d’un rendez-vous.', color: '#18253c', font: 'sans', spacing: 28, button_text: 'Prendre rendez-vous', button_url: '#contact' }
+  },
+  en: {
+    accueil: { title: 'Welcome to our studio', text: 'Discover our craftsmanship, transparent guidance and attentive service at your own pace.', color: '#18253c', font: 'serif', spacing: 36, button_text: 'Contact us', button_url: '#contact' },
+    services: { title: 'Our services', text: '• Personal consultation and clear advice\n• Transparent written quote before starting\n• Dedicated follow-up from start to finish', color: '#825b16', font: 'sans', spacing: 28, button_text: '', button_url: '' },
+    apropos: { title: 'About & trust', text: 'We pride ourselves on calm, dependable workmanship and straightforward communication.', color: '#1b4332', font: 'serif', spacing: 28, button_text: '', button_url: '' },
+    contact: { title: 'Contact & hours', text: 'Open Monday to Friday, 9:00 AM to 6:00 PM.\nWrite or call anytime to arrange a convenient visit.', color: '#18253c', font: 'sans', spacing: 28, button_text: 'Book an appointment', button_url: '#contact' }
+  }
+};
+app.post('/app/projets/:id/sections/modele', requireAuth, (req, res) => {
+  const lang = I18n.getPrefs(req).lang === 'en' ? 'en' : 'fr';
+  const preset = SECTION_PRESETS[lang][req.body.preset];
+  if (!preset) return res.status(400).send('Modèle de section inconnu.');
+  if (E.sections(req.params.id).length >= 30) return res.status(400).send('Maximum de 30 sections par projet.');
+  E.mutate(req.params.id, () => {
+    const max = db.prepare('SELECT COALESCE(MAX(ord),0) m FROM site_sections WHERE project_id = ?').get(req.params.id).m;
+    db.prepare('INSERT INTO site_sections (project_id,title,text,color,ord,image_url,image_alt,button_text,button_url,font,spacing) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(req.params.id, preset.title, preset.text, preset.color, max + 1, '', '', preset.button_text, preset.button_url, preset.font, preset.spacing);
+    return true;
+  });
+  res.redirect(`/app/projets/${req.params.id}/editeur`);
 });
 app.post('/app/projets/:id/sections/ajouter', requireAuth, (req, res) => {
   const data = E.validate(req.body);
@@ -1239,10 +1314,10 @@ app.get('/app/outils', requireAuth, (req, res) => {
   appPage(req, res, 'Outils de texte', `<h1>Outils de texte</h1><p class="muted">Mode local (sans fournisseur externe). Solde : <strong>${req.user.credits} crédits</strong> · 1 crédit par génération. Achat de crédits indisponible.</p>
   ${req.query.err === 'credits' ? msg('Crédits insuffisants : aucun achat de crédits n’est disponible.', false) : ''}${typeof req.query.result === 'string' && req.query.result ? `<div class="card"><h3>Résultat</h3><pre>${L.esc(req.query.result)}</pre><button class="btn btn-ghost" type="button" data-copy-btn>Copier</button></div>` : ''}
   <div class="grid-2">
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Description commerciale</h3><input type="hidden" name="type" value="description"><label>Produit / service<input name="sujet" required maxlength="500"></label><label>Bénéfice principal<input name="benefice" maxlength="1000"></label><button class="btn btn-primary" type="submit">Générer</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Idées de contenu</h3><input type="hidden" name="type" value="idees"><label>Thème<input name="sujet" required maxlength="500"></label><label>Nombre d’idées<input name="nombre" type="number" value="5" min="1" max="10"></label><button class="btn btn-primary" type="submit">Générer</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Assistant SEO</h3><input type="hidden" name="type" value="seo"><label>Titre à vérifier<input name="sujet" required maxlength="500"></label><label>Description à vérifier<textarea name="benefice" maxlength="1000"></textarea></label><button class="btn btn-primary" type="submit">Analyser</button></form>
-  <form method="POST" action="/app/outils/generer" class="card"><h3>Réponse à un client</h3><input type="hidden" name="type" value="reponse"><label>Sujet du message<input name="sujet" required maxlength="500"></label><label>Ton<select name="benefice"><option>professionnel</option><option>chaleureux</option><option>concis</option></select></label><button class="btn btn-primary" type="submit">Générer</button></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Description commerciale</h3><input type="hidden" name="type" value="description"><label>Produit / service<input name="sujet" required maxlength="500"></label><label>Bénéfice principal<input name="benefice" maxlength="1000"></label><div class="cta-row"><button class="btn btn-primary" type="submit">Générer</button><button class="btn btn-ghost" type="button" data-fill-tool data-fr-subject="Rénovation intérieure soignée" data-fr-benefit="devis détaillé et travail soigné" data-en-subject="Bespoke home renovation" data-en-benefit="clear written quote and trusted finish">Remplir un exemple</button></div></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Idées de contenu</h3><input type="hidden" name="type" value="idees"><label>Thème<input name="sujet" required maxlength="500"></label><label>Nombre d’idées<input name="nombre" type="number" value="5" min="1" max="10"></label><div class="cta-row"><button class="btn btn-primary" type="submit">Générer</button><button class="btn btn-ghost" type="button" data-fill-tool data-fr-subject="Boulangerie artisanale" data-en-subject="Artisan bakery">Remplir un exemple</button></div></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Assistant SEO</h3><input type="hidden" name="type" value="seo"><label>Titre à vérifier<input name="sujet" required maxlength="500"></label><label>Description à vérifier<textarea name="benefice" maxlength="1000"></textarea></label><div class="cta-row"><button class="btn btn-primary" type="submit">Analyser</button><button class="btn btn-ghost" type="button" data-fill-tool data-fr-subject="Atelier de couture à Lyon — Retouches et sur-mesure" data-fr-benefit="Retouches rapides et créations sur mesure." data-en-subject="Bespoke tailoring studio — Alterations and custom fit" data-en-benefit="Careful alterations and clear turnaround.">Remplir un exemple</button></div></form>
+  <form method="POST" action="/app/outils/generer" class="card"><h3>Réponse à un client</h3><input type="hidden" name="type" value="reponse"><label>Sujet du message<input name="sujet" required maxlength="500"></label><label>Ton<select name="benefice"><option value="professionnel">professionnel</option><option value="chaleureux">chaleureux</option><option value="concis">concis</option></select></label><div class="cta-row"><button class="btn btn-primary" type="submit">Générer</button><button class="btn btn-ghost" type="button" data-fill-tool data-fr-subject="Votre demande de rendez-vous" data-en-subject="Your appointment inquiry">Remplir un exemple</button></div></form>
   </div>
   <h2>Historique de mes générations</h2>
   <form method="GET" action="/app/outils" class="card quote-search"><div class="search-two"><label>Rechercher dans l’historique<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}"></label><label>Outil<select name="type">${option('', 'Tous', filters.type)}${W.TEXT_TOOL_TYPES.map(x => option(x, x, filters.type)).join('')}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/outils">Effacer les filtres</a></div><p role="status">${histRes.count} génération(s) sur ${histRes.total} · page ${histRes.page} / ${histRes.pages}</p></form>
@@ -1253,17 +1328,32 @@ app.post('/app/outils/generer', requireAuth, (req, res) => {
   const { sujet, benefice = '', nombre, type = 'description' } = req.body;
   if (typeof sujet !== 'string' || !sujet.trim() || sujet.length > 500 || typeof benefice !== 'string' || benefice.length > 1000 || !W.TEXT_TOOL_TYPES.includes(type) || (type === 'idees' && (typeof nombre !== 'string' || !/^(?:[1-9]|10)$/.test(nombre))) || (type === 'reponse' && !['professionnel', 'chaleureux', 'concis'].includes(benefice))) return res.status(400).send('Informations invalides : aucun crédit n’a été utilisé.');
   const s = sujet.trim(), b = benefice.trim();
+  const lang = I18n.getPrefs(req).lang === 'en' ? 'en' : 'fr';
   let out = '';
-  if (type === 'idees') {
-    const angles = ['les coulisses', 'les erreurs à éviter', 'le avant/après', 'la question fréquente', 'un retour client autorisé', 'le conseil d’expert', 'le produit en situation réelle', 'la comparaison', 'un chiffre vérifié', 'l’appel à l’action'];
-    out = Array.from({ length: Number(nombre) }, (_, i) => `${i + 1}. ${s} : ${angles[i]}`).join('\n');
-  } else if (type === 'seo') {
-    out = `Analyse indicative de « ${s} » :\n- Longueur du titre : ${s.length} caractères (${s.length >= 30 && s.length <= 60 ? 'OK' : 'repère : 30–60 caractères'})\n- Longueur de la description : ${b.length} caractères (${b.length >= 120 && b.length <= 160 ? 'OK' : 'repère : 120–160 caractères'})\n- Conseil : si pertinent, incluez votre localisation et un appel à l’action. Aucun classement n’est garanti.`;
-  } else if (type === 'reponse') {
-    const opening = b === 'chaleureux' ? 'Bonjour et merci beaucoup pour votre message' : b === 'concis' ? 'Bonjour, merci pour votre message' : 'Bonjour, nous vous remercions pour votre message';
-    out = `${opening} concernant « ${s} ».\nPouvez-vous nous préciser vos besoins afin de préparer notre réponse ?\nCordialement, ${req.user.company || 'votre entreprise'}.`;
+  if (lang === 'en') {
+    if (type === 'idees') {
+      const angles = ['behind the scenes', 'common mistakes to avoid', 'before / after transformation', 'frequently asked question', 'approved client feedback', 'expert tip', 'service in real action', 'clear comparison', 'helpful figure', 'friendly invitation to contact'];
+      out = Array.from({ length: Number(nombre) }, (_, i) => `${i + 1}. ${s}: ${angles[i]}`).join('\n');
+    } else if (type === 'seo') {
+      out = `Indicative review of "${s}":\n- Title length: ${s.length} characters (${s.length >= 30 && s.length <= 60 ? 'OK' : 'guide: 30–60 characters'})\n- Description length: ${b.length} characters (${b.length >= 120 && b.length <= 160 ? 'OK' : 'guide: 120–160 characters'})\n- Tip: include your city/area and a clear call to action when helpful. No ranking is guaranteed.`;
+    } else if (type === 'reponse') {
+      const opening = b === 'chaleureux' ? 'Hello and thank you very much for reaching out' : b === 'concis' ? 'Hello, thank you for your message' : 'Hello, we appreciate your message';
+      out = `${opening} regarding "${s}".\nCould you let us know a little more about what you need so we can prepare a clear reply?\nWarm regards, ${req.user.company || 'your team'}.`;
+    } else {
+      out = `${s} — ${b || 'tailored clearly to your needs'}.\n\nIntroduce your service here and highlight the concrete value clients can expect. Contact us to learn more and request a personal quote.`;
+    }
   } else {
-    out = `${s} — ${b || 'à présenter selon vos besoins'}.\n\nPrésentez ici votre service et les bénéfices que vous pouvez justifier. Contactez-nous pour en savoir plus et recevoir un devis personnalisé.`;
+    if (type === 'idees') {
+      const angles = ['les coulisses', 'les erreurs à éviter', 'le avant/après', 'la question fréquente', 'un retour client autorisé', 'le conseil d’expert', 'le produit en situation réelle', 'la comparaison', 'un chiffre vérifié', 'l’appel à l’action'];
+      out = Array.from({ length: Number(nombre) }, (_, i) => `${i + 1}. ${s} : ${angles[i]}`).join('\n');
+    } else if (type === 'seo') {
+      out = `Analyse indicative de « ${s} » :\n- Longueur du titre : ${s.length} caractères (${s.length >= 30 && s.length <= 60 ? 'OK' : 'repère : 30–60 caractères'})\n- Longueur de la description : ${b.length} caractères (${b.length >= 120 && b.length <= 160 ? 'OK' : 'repère : 120–160 caractères'})\n- Conseil : si pertinent, incluez votre localisation et un appel à l’action. Aucun classement n’est garanti.`;
+    } else if (type === 'reponse') {
+      const opening = b === 'chaleureux' ? 'Bonjour et merci beaucoup pour votre message' : b === 'concis' ? 'Bonjour, merci pour votre message' : 'Bonjour, nous vous remercions pour votre message';
+      out = `${opening} concernant « ${s} ».\nPouvez-vous nous préciser vos besoins afin de préparer notre réponse ?\nCordialement, ${req.user.company || 'votre entreprise'}.`;
+    } else {
+      out = `${s} — ${b || 'à présenter selon vos besoins'}.\n\nPrésentez ici votre service et les bénéfices que vous pouvez justifier. Contactez-nous pour en savoir plus et recevoir un devis personnalisé.`;
+    }
   }
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -1282,11 +1372,29 @@ app.post('/app/outils/historique/:id/supprimer', requireAuth, (req, res) => {
 });
 // Studio graphique (canvas, export PNG réel)
 app.get('/app/studio', requireAuth, (req, res) => {
-  appPage(req, res, 'Studio graphique', `<h1>Studio graphique</h1><p class="muted">Créez un visuel, exportez-le en PNG. Aucun service externe requis.</p>
+  const isEn = I18n.getPrefs(req).lang === 'en';
+  const defTitle = isEn ? 'Your headline here' : 'Votre titre';
+  const defSub = isEn ? 'Calm, clear message' : 'Votre accroche';
+  appPage(req, res, 'Studio graphique', `<h1>Studio graphique</h1><p class="muted">Créez un visuel soigné et exportez-le en PNG. Aucun service externe requis.</p>
   <noscript><p class="alert err">Le studio graphique utilise Canvas et nécessite JavaScript pour générer et exporter un visuel PNG.</p></noscript>
-  <div class="card"><label>Titre<input id="stTitle" value="Votre titre" maxlength="160"></label><label>Sous-titre<input id="stSub" value="Votre accroche" maxlength="240"></label><label>Couleur de fond<input id="stBg" type="color" value="#2563eb"></label><label>Couleur du texte<input id="stFg" type="color" value="#ffffff"></label><label>Format<select id="stSize"><option value="1200x628">Bannière 1200×628</option><option value="1080x1080">Carré 1080×1080</option><option value="1080x1350">Portrait 1080×1350</option></select></label>
-  <canvas id="stCanvas" width="1200" height="628" style="width:100%;border-radius:8px"></canvas>
-  <div class="cta-row"><button class="btn btn-primary" id="stDraw" type="button">Mettre à jour</button><button class="btn btn-ghost" id="stDownload" type="button">Télécharger en PNG</button></div></div>
+  <div class="card">
+    <p><strong>Palettes harmonieuses en 1 clic :</strong></p>
+    <div class="cta-row">
+      <button class="btn btn-outline" type="button" data-studio-palette data-bg="#18253c" data-fg="#f7f4ec">Nuit &amp; Ivoire</button>
+      <button class="btn btn-outline" type="button" data-studio-palette data-bg="#faf7f1" data-fg="#141923">Ivoire &amp; Encre</button>
+      <button class="btn btn-outline" type="button" data-studio-palette data-bg="#2a241b" data-fg="#e8cf97">Bronze &amp; Champagne</button>
+      <button class="btn btn-outline" type="button" data-studio-palette data-bg="#1b3a2e" data-fg="#f4efe4">Forêt &amp; Lin</button>
+    </div>
+    <div class="grid-2">
+      <label>Titre<input id="stTitle" value="${defTitle}" maxlength="160"></label>
+      <label>Sous-titre<input id="stSub" value="${defSub}" maxlength="240"></label>
+      <label>Couleur de fond<input id="stBg" type="color" value="#18253c"></label>
+      <label>Couleur du texte<input id="stFg" type="color" value="#f7f4ec"></label>
+    </div>
+    <label>Format<select id="stSize"><option value="1200x628">Bannière 1200×628</option><option value="1200x750">Carte présentation 1200×750</option><option value="1080x1080">Carré 1080×1080</option><option value="1080x1350">Portrait 1080×1350</option><option value="1400x600">En-tête large 1400×600</option></select></label>
+    <canvas id="stCanvas" width="1200" height="628" style="width:100%;border-radius:10px;margin:14px 0"></canvas>
+    <div class="cta-row"><button class="btn btn-primary" id="stDraw" type="button">Mettre à jour</button><button class="btn btn-ghost" id="stDownload" type="button">Télécharger en PNG</button></div>
+  </div>
   <script src="/studio.js" defer></script>`);
 });
 // Documents

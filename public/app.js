@@ -1,8 +1,41 @@
-// Thème clair/sombre + menu mobile + aperçu éditeur
-document.getElementById('themeBtn')?.addEventListener('click', () => {
+// Thème jour/nuit, taille de lecture, langue et menu mobile + aperçu éditeur
+const isEn = () => document.documentElement.lang === 'en';
+const writeCookie = (name, val) => {
+  try { document.cookie = `${name}=${encodeURIComponent(val)}; Path=/; SameSite=Lax; Max-Age=31536000`; } catch (e) {}
+};
+
+const themeButton = document.getElementById('themeBtn');
+function syncThemeButton() {
+  if (!themeButton) return;
+  const dark = document.documentElement.classList.contains('dark');
+  themeButton.setAttribute('aria-pressed', String(dark));
+  themeButton.textContent = isEn() ? (dark ? 'Day mode' : 'Night mode') : (dark ? 'Mode jour' : 'Mode nuit');
+}
+syncThemeButton();
+themeButton?.addEventListener('click', () => {
   const d = document.documentElement.classList.toggle('dark');
-  try { localStorage.setItem('theme', d ? 'dark' : 'light'); } catch (e) {}
+  const val = d ? 'dark' : 'light';
+  try { localStorage.setItem('theme', val); } catch (e) {}
+  writeCookie('theme', val);
+  syncThemeButton();
 });
+
+const textSizeButton = document.getElementById('textSizeBtn');
+function syncTextSizeButton() {
+  if (!textSizeButton) return;
+  const large = document.documentElement.classList.contains('large-text');
+  textSizeButton.setAttribute('aria-pressed', String(large));
+  textSizeButton.textContent = isEn() ? (large ? 'Normal text' : 'A+ Large text') : (large ? 'Texte normal' : 'A+ Texte agrandi');
+}
+syncTextSizeButton();
+textSizeButton?.addEventListener('click', () => {
+  const large = document.documentElement.classList.toggle('large-text');
+  const val = large ? 'large' : 'normal';
+  try { localStorage.setItem('reading', val); } catch (e) {}
+  writeCookie('read', val);
+  syncTextSizeButton();
+});
+
 document.getElementById('burger')?.addEventListener('click', () => {
   const open = document.getElementById('mainNav')?.classList.toggle('open');
   document.getElementById('burger').setAttribute('aria-expanded', String(!!open));
@@ -95,9 +128,11 @@ function syncMotionButton() {
   if (!motionButton) return;
   const systemReduced = !!reducedMotion?.matches;
   const paused = systemReduced || document.documentElement.dataset.motion === 'off';
-  const label = systemReduced ? 'Animations réduites par les préférences de votre appareil' : paused ? 'Activer les animations' : 'Mettre les animations en pause';
+  const label = isEn()
+    ? (systemReduced ? 'Animations reduced by your device settings' : paused ? 'Resume animations' : 'Pause animations')
+    : (systemReduced ? 'Animations réduites par les préférences de votre appareil' : paused ? 'Activer les animations' : 'Mettre les animations en pause');
   motionButton.disabled = systemReduced;
-  motionButton.textContent = paused ? '▶' : 'Ⅱ';
+  motionButton.textContent = paused ? (isEn() ? '▶ Resume' : '▶') : (isEn() ? 'Ⅱ Pause' : 'Ⅱ Pause');
   motionButton.setAttribute('aria-pressed', String(paused));
   motionButton.setAttribute('aria-label', label);
   motionButton.title = label;
@@ -105,8 +140,10 @@ function syncMotionButton() {
 syncMotionButton();
 motionButton?.addEventListener('click', () => {
   const off = document.documentElement.dataset.motion !== 'off';
-  document.documentElement.dataset.motion = off ? 'off' : 'on';
-  try { localStorage.setItem('motion', off ? 'off' : 'on'); } catch (e) {}
+  const val = off ? 'off' : 'on';
+  document.documentElement.dataset.motion = val;
+  try { localStorage.setItem('motion', val); } catch (e) {}
+  writeCookie('motion', val);
   syncMotionButton();
 });
 reducedMotion?.addEventListener?.('change', syncMotionButton);
@@ -165,8 +202,20 @@ if ('IntersectionObserver' in window && !reducedMotion?.matches && document.docu
   document.querySelectorAll('.home-intro,.feature-editorial,.tools-grid,.management,.home-final,.pricing-section').forEach(el => revealObserver.observe(el));
 }
 
-// Copie locale sans script inline (outils de texte et partage).
+// Copie locale et exemples préremplis sans script inline (outils de texte et partage).
 document.addEventListener('click', event => {
+  const fillBtn = event.target.closest('[data-fill-tool]');
+  if (fillBtn) {
+    const form = fillBtn.closest('form');
+    if (form) {
+      const s = form.querySelector('input[name="sujet"]');
+      const b = form.querySelector('input[name="benefice"]');
+      if (s) s.value = isEn() ? (fillBtn.dataset.enSubject || fillBtn.dataset.frSubject || '') : (fillBtn.dataset.frSubject || '');
+      if (b) b.value = isEn() ? (fillBtn.dataset.enBenefit || fillBtn.dataset.frBenefit || '') : (fillBtn.dataset.frBenefit || '');
+      s?.focus();
+    }
+    return;
+  }
   const btn = event.target.closest('[data-copy-btn]');
   if (!btn) return;
   const box = btn.closest('.card') || btn.parentElement;
@@ -176,7 +225,7 @@ document.addEventListener('click', event => {
   const confirm = () => {
     const prev = btn.dataset.prevLabel || btn.textContent;
     btn.dataset.prevLabel = prev;
-    btn.textContent = 'Copié';
+    btn.textContent = isEn() ? 'Copied!' : 'Copié !';
     setTimeout(() => { btn.textContent = prev; }, 1800);
   };
   if (navigator.clipboard?.writeText) {
