@@ -15,6 +15,8 @@ try {
   CREATE TABLE projects (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, status TEXT, price REAL);
   INSERT INTO projects VALUES (17, 42, 'Ancien projet', 'devis demandé', 123);
   CREATE TABLE invoices (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT);
+  CREATE TABLE reservations (id INTEGER PRIMARY KEY, user_id INTEGER, service TEXT, client_name TEXT, date TEXT, time TEXT, status TEXT);
+  INSERT INTO reservations VALUES (5, 42, 'Coupe historique', 'Client historique', '2026-01-01', '10:00', 'confirmée');
   INSERT INTO invoices VALUES (9, 42, 'Ancienne facture');
   CREATE TABLE site_sections (id INTEGER PRIMARY KEY, project_id INTEGER, type TEXT, title TEXT, text TEXT, color TEXT, ord INTEGER);
   INSERT INTO quotes VALUES (1, 42, 'Ancien devis');
@@ -38,6 +40,8 @@ try {
   const section=db.prepare('SELECT * FROM site_sections WHERE id = 1').get();
   assert.equal(section.title,'Ancienne section');assert.equal(section.font,'sans');assert.equal(section.spacing,24);
   assert.ok(db.prepare('PRAGMA table_info(reservations)').all().some(c=>c.name==='duration'));
+  assert.ok(db.prepare('PRAGMA table_info(reservations)').all().some(c=>c.name==='phone'));
+  const oldReservation=db.prepare('SELECT * FROM reservations WHERE id = 5').get();assert.equal(oldReservation.service,'Coupe historique');assert.equal(oldReservation.phone,'');assert.equal(oldReservation.duration,0);
   const editor=require('../editor'); editor.mutate(3,()=>{db.prepare('UPDATE site_sections SET title = ? WHERE id = 1').run('Modifiée');return true});
   assert.ok(editor.history(3,-1));assert.equal(db.prepare('SELECT title FROM site_sections WHERE id = 1').get().title,'Ancienne section');
   db.close(); console.log('OK : migration additive et historique sur une ancienne base.');

@@ -275,11 +275,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS booking_settings (user_id INTEGER PRIMARY KE
 CREATE TABLE IF NOT EXISTS booking_services (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, duration INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS booking_hours (user_id INTEGER NOT NULL, weekday INTEGER NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL, PRIMARY KEY(user_id, weekday));`);
 const reservationColumns = new Set(db.prepare('PRAGMA table_info(reservations)').all().map(c => c.name));
-for (const [column, definition] of Object.entries({ duration: 'INTEGER NOT NULL DEFAULT 0', email: "TEXT NOT NULL DEFAULT ''", service_id: 'INTEGER' })) {
+for (const [column, definition] of Object.entries({ duration: 'INTEGER NOT NULL DEFAULT 0', email: "TEXT NOT NULL DEFAULT ''", phone: "TEXT NOT NULL DEFAULT ''", service_id: 'INTEGER' })) {
   if (!reservationColumns.has(column)) db.exec(`ALTER TABLE reservations ADD COLUMN ${column} ${definition}`);
 }
 
 // Journal minimal : pas de mot de passe, jeton, donnée bancaire ou clé.
+db.exec('CREATE INDEX IF NOT EXISTS reservations_user_date ON reservations(user_id, date, time)');
+
 db.exec(`CREATE TABLE IF NOT EXISTS audit_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, action TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))

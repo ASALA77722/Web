@@ -21,6 +21,7 @@ const QuoteList = require('./quote-list');
 const QuoteProfile = require('./quote-profile');
 const Invoice = require('./invoices');
 const InvoicePages = require('./invoice-pages');
+const ReservationList = require('./reservation-list');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -878,31 +879,80 @@ function docDownload(req, res, kind) {
 }
 app.get('/app/devis/:id/telecharger', requireAuth, (req, res) => docDownload(req, res, 'devis'));
 app.get('/app/factures/:id/telecharger', requireAuth, (req, res) => docDownload(req, res, 'factures'));
-// Réservations
+// Réservations : horaires UTC explicites, demandes publiques et gestion privée.
+const WEEKDAYS = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
+const frDate = value => B.isRealDate(value) ? value.split('-').reverse().join('/') : (value || 'date inconnue');
+function reservationServices(userId) { return db.prepare('SELECT * FROM booking_services WHERE user_id = ? ORDER BY active DESC, name ASC, id ASC').all(userId); }
+function reservationForm({ services, values = {}, action = '/app/reservations/ajouter', submit = 'Ajouter la réservation', error = '' }) {
+  const v = values;
+  const serviceOptions = services.map(s => `<option value="${s.id}" ${String(v.service_id) === String(s.id) ? 'selected' : ''}>${L.esc(s.name)} · ${s.duration} min${s.active ? '' : ' (désactivé)'}</option>`).join('');
+  const field = (key, label, max, required = false, type = 'text') => `<label>${label}<input name="${key}" type="${type}" maxlength="${max}" value="${L.esc(v[key] || '')}" ${required ? 'required' : ''}></label>`;
+  return `${error ? `<p class="alert err" role="alert">${L.esc(error)}</p>` : ''}
+  <form method="POST" action="${action}" class="card"><h3>Nouvelle réservation</h3>
+  <label>Service configuré<select name="service_id" required><option value="">Choisir un service</option>${serviceOptions}</select></label>
+  <div class="quote-grid">${field('client_name', 'Client', 200, true)}${field('email', 'Email (facultatif)', 254, false, 'email')}${field('phone', 'Téléphone (facultatif)', 40)}</div>
+  <div class="quote-grid"><label>Date (UTC)<input name="date" type="date" value="${L.esc(v.date || '')}" required></label><label>Heure de début (UTC, multiple de 15 min)<input name="time" type="time" step="900" value="${L.esc(v.time || '')}" required></label></div>
+  <label>Message du client / notes internes<textarea name="notes" maxlength="1000" rows="2">${L.esc(v.notes || '')}</textarea></label>
+  <p class="muted">La durée vient du service choisi. Le créneau est vérifié contre les autres réservations en attente ou confirmées. Aucune notification n’est envoyée.</p>
+  <button class="btn btn-primary" type="submit">${submit}</button></form>`;
+}
+function validContactFields(body) {
+  const name = typeof body.client_name === 'string' ? body.client_name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim() : '';
+  const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+  const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+  if (!name || name.length > 200) return null;
+  if (email.length > 254 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return null;
+  if (phone.length > 40 || /[\u0000-\u001f\u007f]/.test(phone)) return null;
+  if (notes.length > 1000) return null;
+  return { name, email, phone, notes };
+}
 app.get('/app/reservations', requireAuth, (req, res) => {
-  const rows = db.prepare('SELECT * FROM reservations WHERE user_id = ? ORDER BY date DESC').all(req.user.id);
-  appPage(req, res, 'Réservations', `<h1>Réservations</h1><p>Les horaires sont en UTC. <a href="/app/reservations/disponibilites">Configurer les services et la réservation publique</a></p><form method="POST" action="/app/reservations/ajouter" class="card"><h3>Nouvelle réservation</h3><label>Service<input name="service" required></label><label>Client<input name="client_name"></label><label>Date<input name="date" type="date"></label><label>Heure<input name="time" type="time"></label><button class="btn btn-primary" type="submit">Ajouter</button></form>
-  ${rows.map(r => `<div class="card"><h3>${L.esc(r.service)}</h3><p>${L.esc(r.client_name)} · ${L.esc(r.email || '')} · ${L.esc(r.date)} ${L.esc(r.time)} UTC ${r.duration ? `· ${r.duration} min` : ''} · ${L.esc(r.status)}</p><form method="POST" action="/app/reservations/${r.id}/statut"><select name="status"><option ${r.status === 'en attente' ? 'selected' : ''}>en attente</option><option ${r.status === 'confirmée' ? 'selected' : ''}>confirmée</option><option ${r.status === 'refusée' ? 'selected' : ''}>refusée</option><option ${r.status === 'annulée' ? 'selected' : ''}>annulée</option></select><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div>`).join('') || '<p>Aucune réservation.</p>'}`);
+  let filters;
+  try { filters = ReservationList.parse(req.query); } catch { return res.status(400).send('Filtres invalides.'); }
+  const today = new Date().toISOString().slice(0, 10);
+  const all = db.prepare("SELECT * FROM reservations WHERE user_id = ? ORDER BY CASE WHEN date = '' THEN 1 ELSE 0 END, date ASC, time ASC, id ASC").all(req.user.id);
+  const result = ReservationList.filter(all, filters, today);
+  const services = reservationServices(req.user.id);
+  const counts = Object.fromEntries(ReservationList.STATUSES.map(s => [s, all.filter(r => r.status === s).length]));
+  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
+  const search = `<form method="GET" action="/app/reservations" class="card quote-search"><div><span class="section-index">VOTRE SUIVI</span><h2>Retrouver une réservation</h2><p class="muted">Recherche par service, client, email ou téléphone. Dates en UTC ; aucun rappel automatique.</p></div><div class="quote-search-fields"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Service, client, email…"></label><label>Statut<select name="status">${option('', 'Tous', filters.status)}${ReservationList.STATUSES.map(s => option(s, s, filters.status)).join('')}</select></label><label>Période<select name="period">${option('', 'Toutes', filters.period)}${option('a-venir', 'À venir', filters.period)}${option('passees', 'Passées', filters.period)}${option('inconnue', 'Date inconnue', filters.period)}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/reservations">Effacer les filtres</a></div><p role="status">${result.count} résultat(s) sur ${result.total} réservation(s) · page ${result.page} / ${result.pages} · en attente : ${counts['en attente']} · confirmées : ${counts['confirmée']}</p></form>`;
+  const pageLink = n => '/app/reservations?' + new URLSearchParams({ q: filters.q, status: filters.status, period: filters.period, page: String(n) }).toString();
+  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de réservations">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
+  const cards = result.rows.map(r => {
+    const allowed = B.TRANSITIONS[r.status] || [r.status];
+    const period = ReservationList.periodOf(r, today);
+    const periodLabel = period === 'a-venir' ? 'à venir' : period === 'passees' ? 'passée' : 'date inconnue';
+    return `<div class="card"><h3>${L.esc(r.service || 'Service non renseigné')}</h3><p>${L.esc(r.client_name || 'Client non renseigné')}${r.email ? ` · ${L.esc(r.email)}` : ''}${r.phone ? ` · ${L.esc(r.phone)}` : ''}<br>${L.esc(frDate(r.date))} ${L.esc(r.time || '')} UTC${r.duration ? ` · ${r.duration} min` : ''} · ${L.esc(r.status)} · ${periodLabel}</p>${r.notes ? `<p class="muted">${L.esc(r.notes)}</p>` : ''}<div class="cta-row"><a class="btn btn-ghost" href="/app/reservations/${r.id}">Détails et modification</a>${allowed.length > 1 ? `<form method="POST" action="/app/reservations/${r.id}/statut"><label>Statut<select name="status">${allowed.map(s => `<option ${s === r.status ? 'selected' : ''}>${L.esc(s)}</option>`).join('')}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form>` : '<span class="muted">Statut final : aucune transition.</span>'}</div></div>`;
+  }).join('') || (result.total ? '<p>Aucune réservation ne correspond à ces filtres.</p>' : '<p>Aucune réservation.</p>');
+  const structured = services.length ? reservationForm({ services }) : `<p class="alert err">Configurez d’abord un service dans <a href="/app/reservations/disponibilites">Disponibilités</a> pour créer une réservation structurée.</p>`;
+  const legacy = `<details class="card"><summary>Ancien formulaire de réservation libre</summary><form method="POST" action="/app/reservations/ajouter"><label>Service<input name="service" required></label><label>Client<input name="client_name"></label><label>Date<input name="date" type="date"></label><label>Heure<input name="time" type="time"></label><button class="btn btn-primary" type="submit">Ajouter (ancien format)</button></form></details>`;
+  appPage(req, res, 'Réservations', `<h1>Réservations</h1><p>Les horaires sont en UTC. <a href="/app/reservations/disponibilites">Configurer les services et la réservation publique</a></p>${structured}${legacy}${search}${cards}${pagination}`);
 });
 app.post('/app/reservations/ajouter', requireAuth, (req, res) => {
+  // Nouveau format structuré (service_id) ; l’ancien format libre reste accepté pour compatibilité.
+  if (req.body.service_id !== undefined) {
+    const contact = validContactFields(req.body);
+    const serviceId = typeof req.body.service_id === 'string' && /^\d+$/.test(req.body.service_id) ? Number(req.body.service_id) : null;
+    const service = serviceId ? db.prepare('SELECT * FROM booking_services WHERE id = ? AND user_id = ?').get(serviceId, req.user.id) : null;
+    const start = B.minutes(req.body.time);
+    if (!contact || !service || !B.validPrivateDate(req.body.date) || start === null || start % B.STEP !== 0) return res.status(400).send('Réservation invalide : vérifiez le service, la date future et l’heure (multiple de 15 minutes).');
+    const created = B.createPrivate(req.user.id, service, req.body.date, start, contact.name, contact.email, contact.phone, contact.notes);
+    if (!created.ok) return res.status(409).send(created.reason === 'overlap' ? 'Ce créneau est déjà occupé.' : 'Réservation invalide.');
+    return res.redirect(`/app/reservations/${created.id}`);
+  }
   const { service = '', client_name = '', date = '', time = '' } = req.body;
   if ([service, client_name, date, time].some(x => typeof x !== 'string' || x.length > 200) || !service.trim() || (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) || (time && !/^\d{2}:\d{2}$/.test(time))) return res.status(400).send('Réservation invalide.');
   if (date) { const d = new Date(date + 'T00:00:00.000Z'); if (Number.isNaN(d.getTime()) || d.toISOString().slice(0,10) !== date) return res.status(400).send('Date invalide.'); }
   if (time && B.minutes(time) === null) return res.status(400).send('Heure invalide.');
-  if (date && time && B.overlapping(req.user.id, date, B.minutes(time), 15)) return res.status(409).send('Ce créneau est déjà occupé.');
-  db.prepare('INSERT INTO reservations (user_id, service, client_name, date, time) VALUES (?, ?, ?, ?, ?)').run(req.user.id, service.trim(), client_name, date, time);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (date && time && B.overlapping(req.user.id, date, B.minutes(time), 15)) { db.exec('ROLLBACK'); return res.status(409).send('Ce créneau est déjà occupé.'); }
+    db.prepare('INSERT INTO reservations (user_id, service, client_name, date, time) VALUES (?, ?, ?, ?, ?)').run(req.user.id, service.trim(), client_name, date, time);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
   res.redirect('/app/reservations');
 });
-app.post('/app/reservations/:id/statut', requireAuth, (req, res) => {
-  if (!['en attente', 'confirmée', 'refusée', 'annulée'].includes(req.body.status)) return res.status(400).send('Statut invalide.');
-  const r = db.prepare('SELECT * FROM reservations WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!r) return res.status(404).send('Réservation introuvable.');
-  if (['confirmée','en attente'].includes(req.body.status) && r.date && B.minutes(r.time) !== null && B.overlapping(req.user.id,r.date,B.minutes(r.time),r.duration || 15,r.id)) return res.status(409).send('Ce créneau est déjà occupé.');
-  db.prepare('UPDATE reservations SET status = ? WHERE id = ? AND user_id = ?').run(req.body.status, req.params.id, req.user.id);
-  res.redirect('/app/reservations');
-});
-// Services et plages hebdomadaires ; toutes les heures sont explicitement UTC.
-const WEEKDAYS = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
 app.get('/app/reservations/disponibilites', requireAuth, (req, res) => {
   let setting = db.prepare('SELECT * FROM booking_settings WHERE user_id = ?').get(req.user.id);
   if (!setting) {
@@ -911,22 +961,80 @@ app.get('/app/reservations/disponibilites', requireAuth, (req, res) => {
   }
   const services = db.prepare('SELECT * FROM booking_services WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
   const hours = db.prepare('SELECT * FROM booking_hours WHERE user_id = ? ORDER BY weekday').all(req.user.id);
+  const serviceCards = services.map(service => {
+    const used = db.prepare('SELECT COUNT(*) AS n FROM reservations WHERE user_id = ? AND service_id = ?').get(req.user.id, service.id).n;
+    return `<div class="card"><strong>${L.esc(service.name)}</strong> · ${service.duration} min · ${service.active ? 'actif' : 'désactivé'} · ${used} réservation(s)<details><summary>Modifier le service</summary><form method="POST" action="/app/reservations/services/${service.id}/modifier"><label>Nom<input name="name" maxlength="120" value="${L.esc(service.name)}" required></label><label>Durée en minutes (multiple de 15, de 15 à 480)<input name="duration" type="number" min="15" max="480" step="15" value="${service.duration}" required></label><button class="btn">Enregistrer</button></form></details><div class="cta-row"><form method="POST" action="/app/reservations/services/${service.id}/basculer"><button class="btn">${service.active ? 'Désactiver' : 'Activer'}</button></form>${used ? '<span class="muted">Suppression impossible : des réservations utilisent ce service.</span>' : `<form method="POST" action="/app/reservations/services/${service.id}/supprimer" onsubmit="return confirm('Supprimer ce service ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form>`}</div></div>`;
+  }).join('') || '<p>Aucun service.</p>';
   appPage(req, res, 'Disponibilités', `<h1>Réservation publique</h1><p>Fuseau UTC : les horaires ne sont pas convertis automatiquement à l’heure locale. Créneaux de 15 minutes, demandes jusqu’à 90 jours. Aucune notification email ni paiement n’est envoyé.</p><p>Statut : <strong>${setting.enabled ? 'activée' : 'désactivée'}</strong>.</p><p>Le lien est non répertorié, mais toute personne qui le possède peut envoyer une demande. Ne partagez pas de données sensibles.</p><p>${setting.enabled ? `<a class="btn" href="/reserver/${L.esc(setting.token)}">Ouvrir mon lien public</a>` : ''}</p><form method="POST" action="/app/reservations/publication"><input type="hidden" name="enabled" value="${setting.enabled ? '0' : '1'}"><button class="btn btn-primary">${setting.enabled ? 'Désactiver les demandes' : 'Activer les demandes'}</button></form>
   <form class="card" method="POST" action="/app/reservations/services"><h2>Ajouter un service</h2><label>Nom<input name="name" maxlength="120" required></label><label>Durée en minutes (multiple de 15, de 15 à 480)<input name="duration" type="number" min="15" max="480" step="15" value="30" required></label><button class="btn">Ajouter</button></form>
-  ${services.map(service=>`<div class="card"><strong>${L.esc(service.name)}</strong> · ${service.duration} min · ${service.active ? 'actif' : 'désactivé'}<form method="POST" action="/app/reservations/services/${service.id}/basculer"><button class="btn">${service.active ? 'Désactiver' : 'Activer'}</button></form></div>`).join('') || '<p>Aucun service.</p>'}
+  ${serviceCards}
   <h2>Horaires hebdomadaires UTC</h2><p>Une plage par jour. Les rendez-vous existants en attente ou confirmés bloquent les créneaux.</p>${WEEKDAYS.map((day,n)=>{const h=hours.find(x=>x.weekday===n);return `<form class="card" method="POST" action="/app/reservations/horaires"><h3>${day}</h3><input type="hidden" name="weekday" value="${n}"><label>Début UTC<input name="start" type="time" step="900" value="${h ? B.time(h.start_minute) : '09:00'}"></label><label>Fin UTC<input name="end" type="time" step="900" value="${h ? B.time(h.end_minute) : '17:00'}"></label><label class="check"><input type="checkbox" name="enabled" value="1" ${h ? 'checked' : ''}> Disponible ce jour</label><button class="btn">Enregistrer</button></form>`}).join('')}`);
 });
+function ownedReservation(req, res, next) {
+  const row = db.prepare('SELECT * FROM reservations WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!row) return res.status(404).send('Réservation introuvable.');
+  req.reservation = row; next();
+}
+app.get('/app/reservations/:id', requireAuth, ownedReservation, (req, res) => {
+  const r = req.reservation, services = reservationServices(req.user.id);
+  const today = new Date().toISOString().slice(0, 10);
+  const period = ReservationList.periodOf(r, today);
+  const periodLabel = period === 'a-venir' ? 'à venir' : period === 'passees' ? 'passée' : 'date inconnue';
+  const values = { service_id: r.service_id || '', client_name: r.client_name || '', email: r.email || '', phone: r.phone || '', date: r.date || '', time: r.time || '', notes: r.notes || '' };
+  const edit = services.length ? reservationForm({ services, values, action: `/app/reservations/${r.id}/modifier`, submit: 'Enregistrer les modifications' }) : '<p class="alert err">Configurez un service pour modifier cette réservation.</p>';
+  appPage(req, res, 'Détails de la réservation', `<div class="quote-heading"><span class="section-index">RÉSERVATIONS / UTC</span><h1>${L.esc(r.service || 'Réservation')}</h1><p>${L.esc(r.client_name || 'Client non renseigné')}${r.email ? ` · ${L.esc(r.email)}` : ''}${r.phone ? ` · ${L.esc(r.phone)}` : ''}<br>${L.esc(frDate(r.date))} ${L.esc(r.time || '')} UTC${r.duration ? ` · ${r.duration} min` : ''} · ${L.esc(r.status)} · ${periodLabel}</p><a href="/app/reservations">← Retour aux réservations</a></div>${r.notes ? `<p class="alert">${L.esc(r.notes)}</p>` : ''}${edit}`);
+});
+app.post('/app/reservations/:id/modifier', requireAuth, ownedReservation, (req, res) => {
+  const contact = validContactFields(req.body);
+  const serviceId = typeof req.body.service_id === 'string' && /^\d+$/.test(req.body.service_id) ? Number(req.body.service_id) : null;
+  const service = serviceId ? db.prepare('SELECT * FROM booking_services WHERE id = ? AND user_id = ?').get(serviceId, req.user.id) : null;
+  const start = B.minutes(req.body.time);
+  if (!contact || !service || !B.isRealDate(req.body.date) || start === null || start % B.STEP !== 0) return res.status(400).send('Modification invalide : vérifiez le service, la date et l’heure (multiple de 15 minutes).');
+  const updated = B.updateReservation(req.user.id, req.reservation.id, service, req.body.date, start, contact.name, contact.email, contact.phone, contact.notes);
+  if (!updated.ok) return res.status(updated.reason === 'overlap' ? 409 : 400).send(updated.reason === 'overlap' ? 'Ce créneau est déjà occupé.' : 'Modification invalide.');
+  res.redirect(`/app/reservations/${req.reservation.id}`);
+});
+app.post('/app/reservations/:id/statut', requireAuth, (req, res) => {
+  if (!B.STATUSES.includes(req.body.status)) return res.status(400).send('Statut invalide.');
+  const result = B.setStatus(req.user.id, req.params.id, req.body.status);
+  if (!result.ok) {
+    if (result.reason === 'notfound') return res.status(404).send('Réservation introuvable.');
+    if (result.reason === 'overlap') return res.status(409).send('Ce créneau est déjà occupé.');
+    return res.status(409).send('Transition de statut non autorisée.');
+  }
+  res.redirect('/app/reservations');
+});
+// Services et plages hebdomadaires ; toutes les heures sont explicitement UTC.
 app.post('/app/reservations/publication', requireAuth, (req, res) => {
   if (!['0','1'].includes(req.body.enabled)) return res.status(400).send('Statut invalide.');
   const r = db.prepare('UPDATE booking_settings SET enabled = ? WHERE user_id = ?').run(Number(req.body.enabled),req.user.id);
   if (!r.changes) return res.status(400).send('Ouvrez les paramètres de réservation avant activation.');
   res.redirect('/app/reservations/disponibilites');
 });
+function validServiceFields(body) {
+  const {name, duration} = body;
+  if (typeof name !== 'string' || !name.trim() || name.length > 120 || typeof duration !== 'string' || !/^\d+$/.test(duration) || Number(duration) < 15 || Number(duration) > 480 || Number(duration)%15) return null;
+  return { name: name.trim(), duration: Number(duration) };
+}
 app.post('/app/reservations/services', requireAuth, (req, res) => {
-  const {name, duration} = req.body;
-  if (typeof name !== 'string' || !name.trim() || name.length > 120 || typeof duration !== 'string' || !/^\d+$/.test(duration) || Number(duration) < 15 || Number(duration) > 480 || Number(duration)%15) return res.status(400).send('Service ou durée invalide.');
+  const fields = validServiceFields(req.body);
+  if (!fields) return res.status(400).send('Service ou durée invalide.');
   if (db.prepare('SELECT COUNT(*) AS n FROM booking_services WHERE user_id = ?').get(req.user.id).n >= 50) return res.status(400).send('Maximum de 50 services.');
-  db.prepare('INSERT INTO booking_services (user_id,name,duration) VALUES (?,?,?)').run(req.user.id,name.trim(),Number(duration));
+  db.prepare('INSERT INTO booking_services (user_id,name,duration) VALUES (?,?,?)').run(req.user.id,fields.name,fields.duration);
+  res.redirect('/app/reservations/disponibilites');
+});
+app.post('/app/reservations/services/:id/modifier', requireAuth, (req, res) => {
+  const fields = validServiceFields(req.body);
+  if (!fields) return res.status(400).send('Service ou durée invalide.');
+  const r = db.prepare('UPDATE booking_services SET name = ?, duration = ? WHERE id = ? AND user_id = ?').run(fields.name, fields.duration, req.params.id, req.user.id);
+  if (!r.changes) return res.status(404).send('Service introuvable.');
+  res.redirect('/app/reservations/disponibilites');
+});
+app.post('/app/reservations/services/:id/supprimer', requireAuth, (req, res) => {
+  const used = db.prepare('SELECT COUNT(*) AS n FROM reservations WHERE user_id = ? AND service_id = ?').get(req.user.id, req.params.id).n;
+  if (used) return res.status(409).send('Suppression impossible : des réservations utilisent ce service. Désactivez-le.');
+  const r = db.prepare('DELETE FROM booking_services WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  if (!r.changes) return res.status(404).send('Service introuvable.');
   res.redirect('/app/reservations/disponibilites');
 });
 app.post('/app/reservations/services/:id/basculer', requireAuth, (req, res) => {
@@ -957,14 +1065,14 @@ app.get('/reserver/:token', publicBooking, (req, res) => {
   const date = typeof req.query.date === 'string' ? req.query.date : '';
   const times = service && B.validDate(date) ? B.slots(req.booking.user_id,service,date) : [];
   const dest = `/reserver/${encodeURIComponent(req.booking.token)}`;
-  page(req, res, 'Demander un rendez-vous', `<section class="wrap narrow"><h1>Demander un rendez-vous</h1><p>Professionnel : <strong>${L.esc(req.booking.company || req.booking.name || 'Professionnel')}</strong></p><p>Tous les horaires sont en UTC. Votre demande devra être confirmée par le professionnel ; aucun paiement ou email automatique n’est envoyé.</p>${req.query.ok ? msg('Demande enregistrée, en attente de confirmation.') : ''}${req.query.err ? msg('Créneau indisponible ou informations invalides. Choisissez un autre créneau.',false) : ''}<form method="GET" action="${dest}" class="card"><label>Service<select name="service" required><option value="">Choisir</option>${services.map(s=>`<option value="${s.id}" ${service?.id === s.id ? 'selected' : ''}>${L.esc(s.name)} · ${s.duration} min</option>`).join('')}</select></label><label>Date (UTC)<input type="date" name="date" value="${L.esc(date)}" required></label><button class="btn">Voir les créneaux</button></form>${service && B.validDate(date) ? (times.length ? `<form method="POST" action="${dest}" class="card"><input type="hidden" name="service" value="${service.id}"><input type="hidden" name="date" value="${L.esc(date)}"><label>Créneau UTC<select name="time" required>${times.map(t=>`<option>${t}</option>`).join('')}</select></label><label>Votre nom<input name="name" maxlength="120" required></label><label>Votre email<input type="email" name="email" maxlength="254" required></label><p>Ces informations sont transmises au professionnel pour traiter votre demande.</p><button class="btn btn-primary">Envoyer la demande</button></form>` : '<p>Aucun créneau disponible pour ce jour.</p>') : ''}</section>`);
+  page(req, res, 'Demander un rendez-vous', `<section class="wrap narrow"><h1>Demander un rendez-vous</h1><p>Professionnel : <strong>${L.esc(req.booking.company || req.booking.name || 'Professionnel')}</strong></p><p>Tous les horaires sont en UTC. Votre demande devra être confirmée par le professionnel ; aucun paiement ou email automatique n’est envoyé.</p>${req.query.ok ? msg('Demande enregistrée, en attente de confirmation.') : ''}${req.query.err ? msg('Créneau indisponible ou informations invalides. Choisissez un autre créneau.',false) : ''}<form method="GET" action="${dest}" class="card"><label>Service<select name="service" required><option value="">Choisir</option>${services.map(s=>`<option value="${s.id}" ${service?.id === s.id ? 'selected' : ''}>${L.esc(s.name)} · ${s.duration} min</option>`).join('')}</select></label><label>Date (UTC)<input type="date" name="date" value="${L.esc(date)}" required></label><button class="btn">Voir les créneaux</button></form>${service && B.validDate(date) ? (times.length ? `<form method="POST" action="${dest}" class="card"><input type="hidden" name="service" value="${service.id}"><input type="hidden" name="date" value="${L.esc(date)}"><label>Créneau UTC<select name="time" required>${times.map(t=>`<option>${t}</option>`).join('')}</select></label><label>Votre nom<input name="name" maxlength="120" required></label><label>Votre email<input type="email" name="email" maxlength="254" required></label><label>Téléphone (facultatif)<input name="phone" maxlength="40"></label><label>Message (facultatif)<textarea name="message" maxlength="1000" rows="3"></textarea></label><p>Ces informations sont transmises au professionnel pour traiter votre demande.</p><button class="btn btn-primary">Envoyer la demande</button></form>` : '<p>Aucun créneau disponible pour ce jour.</p>') : ''}</section>`);
 });
 app.post('/reserver/:token', rateLimit, publicBooking, (req, res) => {
   const dest = `/reserver/${encodeURIComponent(req.booking.token)}`;
-  const {service, date, time, name, email} = req.body;
-  if (typeof service !== 'string' || !/^\d+$/.test(service) || typeof name !== 'string' || !name.trim() || name.length > 120 || typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || B.minutes(time) === null || !B.validDate(date)) return res.redirect(dest+'?err=1');
+  const {service, date, time, name, email, phone = '', message = ''} = req.body;
+  if (typeof service !== 'string' || !/^\d+$/.test(service) || typeof name !== 'string' || !name.trim() || name.length > 120 || typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof phone !== 'string' || phone.length > 40 || /[\u0000-\u001f\u007f]/.test(phone) || typeof message !== 'string' || message.length > 1000 || B.minutes(time) === null || !B.validDate(date)) return res.redirect(dest+'?err=1');
   const row = db.prepare('SELECT * FROM booking_services WHERE id = ? AND user_id = ? AND active = 1').get(service,req.booking.user_id);
-  if (!row || !B.reserve(req.booking.user_id,req.booking.token,row,date,B.minutes(time),name.trim(),email.trim())) return res.redirect(dest+'?err=1');
+  if (!row || !B.reserve(req.booking.user_id,req.booking.token,row,date,B.minutes(time),name.trim(),email.trim(),phone.trim(),message.trim())) return res.redirect(dest+'?err=1');
   res.redirect(dest+'?ok=1');
 });
 // Boutique
