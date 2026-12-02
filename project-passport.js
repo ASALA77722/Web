@@ -6,7 +6,10 @@ const BASES = {
   'Portfolio': ['site_pro', 'Site professionnel', 5, 690],
   'Site de réservation': ['site_pro', 'Site professionnel', 5, 690],
   'Landing page': ['site_essentiel', 'Site essentiel', 1, 349],
-  'Site sur mesure': ['site_premium', 'Site premium indicatif', 10, 1190]
+  'Blog / média': ['site_pro', 'Blog / média', 4, 899],
+  'Refonte d’un site existant': ['site_pro', 'Refonte de site', 5, 899],
+  'Site sur mesure': ['site_premium', 'Site premium indicatif', 10, 1190],
+  'Autre besoin spécifique': ['site_premium', 'Projet spécifique indicatif', 5, 1499]
 };
 const OPTIONS = [
   ['Boutique', 'option_boutique', 300], ['Paiement en ligne', 'option_paiement', 150],
@@ -71,9 +74,16 @@ function plan(project) {
   return {checklist, actions};
 }
 function estimateForProject(project, pricing) {
-  if (project.status === 'brouillon') return {estimate: estimate(project, pricing), source: 'Estimation actuelle du brouillon'};
+  if (project.status === 'brouillon') {
+    const hasWebV2 = !!(project.services_json && project.services_json !== '[]') || !!(project.design_json && project.design_json !== '{}');
+    if (hasWebV2) {
+      const { estimateWebProject } = require('./site-studio-data');
+      return {estimate: estimateWebProject(project, pricing), source: 'Estimation actuelle du brouillon'};
+    }
+    return {estimate: estimate(project, pricing), source: 'Estimation actuelle du brouillon'};
+  }
   const saved = parse(project.price_snapshot, null);
-  if (saved && saved.version === 1 && Array.isArray(saved.items) && Number.isFinite(saved.total)) return {estimate: saved, source: 'Estimation enregistrée lors de la demande'};
+  if (saved && (saved.version === 1 || saved.version === 2) && Array.isArray(saved.items) && Number.isFinite(saved.total)) return {estimate: saved, source: 'Estimation enregistrée lors de la demande'};
   return {estimate: {items:[], total:Number(project.price) || 0}, source: 'Estimation enregistrée ; détail non disponible pour cette ancienne demande'};
 }
 module.exports = {estimate, estimateForProject, plan, BASES, OPTIONS};

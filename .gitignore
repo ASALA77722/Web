@@ -7,5 +7,6 @@ node_modules/
 *.sqlite
 *.sqlite-*
 
-# Sauvegardes chiffrées : à conserver hors du dépôt.
+# Sauvegardes chiffrées et téléversements clients : à conserver hors du dépôt.
 *.backup.enc
+uploads/

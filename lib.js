@@ -75,15 +75,27 @@ function calcProjectPrice(cfg, pricing) {
 }
 const SECTORS = ['Restaurant', 'Artisan', 'Coiffeur', 'Garage', 'Entreprise de services', 'Boutique', 'Immobilier', 'Santé et bien-être', 'Association', 'Consultant', 'Photographe', 'Autre'];
 const OBJECTIVES = ['Présenter mon entreprise', 'Obtenir des demandes de devis', 'Vendre des produits', 'Prendre des réservations', 'Présenter mes réalisations', 'Développer ma visibilité', 'Créer une plateforme particulière'];
-const SITE_TYPES = ['Site vitrine', 'Site professionnel', 'Site e-commerce', 'Portfolio', 'Site de réservation', 'Landing page', 'Site sur mesure'];
+const SITE_TYPES = [
+  'Site vitrine',
+  'Site professionnel',
+  'Site e-commerce',
+  'Portfolio',
+  'Site de réservation',
+  'Landing page',
+  'Blog / média',
+  'Refonte d’un site existant',
+  'Site sur mesure',
+  'Autre besoin spécifique'
+];
 const PAGE_CHOICES = ['Accueil', 'À propos', 'Services', 'Produits', 'Tarifs', 'Galerie', 'Réalisations', 'Avis', 'Contact', 'FAQ', 'Blog', 'Réservation', 'Mentions légales'];
-const FEATURE_CHOICES = ['Formulaire de contact', 'Réservation', 'Galerie', 'Blog', 'Boutique', 'Paiement en ligne', 'Espace client', 'Newsletter', 'Carte géographique', 'Avis clients', 'Multilingue', 'Chat', 'Demande de devis'];
+const FEATURE_CHOICES = ['Formulaire de contact', 'Demande de devis', 'Galerie', 'Carte géographique', 'Avis clients', 'Newsletter', 'Blog', 'Réservation', 'Boutique', 'Paiement en ligne', 'Espace client', 'Multilingue', 'Chat'];
 const TEMPLATES = [
-  { id: 'moderne', name: 'Moderne', desc: 'Design épuré, grandes typographies, idéal pour entreprises de services et consultants.' },
-  { id: 'classique', name: 'Classique', desc: 'Mise en page traditionnelle et rassurante, adaptée aux artisans et commerces locaux.' },
-  { id: 'minimal', name: 'Minimal', desc: 'Très épuré, beaucoup d’espace blanc, parfait pour portfolios et photographes.' },
-  { id: 'commercial', name: 'Commercial', desc: 'Orienté conversion : appels à l’action visibles, cartes produits et avis clients.' },
-  { id: 'elegant', name: 'Élégant', desc: 'Esthétique soignée et haut de gamme, pour restaurants, salons et marques premium.' },
-  { id: 'pratique', name: 'Pratique', desc: 'Fonctionnel et rapide à prendre en main, pour associations et petites structures.' }
+  { id: 'minimal', name: 'Minimaliste', desc: 'Grands espaces ouverts, contrastes nets et hiérarchie précise pour aller droit à l’essentiel.' },
+  { id: 'luxe', name: 'Luxe / Haut de gamme', desc: 'Noir profond, détails fins et prestance éditoriale avec touches titane champagne.' },
+  { id: 'moderne', name: 'Moderne / Tech', desc: 'Design géométrique, grilles précises et fluidité contemporaine.' },
+  { id: 'elegant', name: 'Épuré / Élégant', desc: 'Sobriété raffinée et équilibre visuel soigné pour marques exigeantes.' },
+  { id: 'commercial', name: 'Dynamique / Commercial', desc: 'Orienté conversion : offres claires, preuves de confiance et appels à l’action nets.' },
+  { id: 'artisanal', name: 'Chaleureux / Artisanal', desc: 'Authenticité, matière et proximité locale pour savoir-faire concrets.' },
+  { id: 'classique', name: 'Classique / Professionnel', desc: 'Sobre, structuré et immédiatement crédible pour entreprises et cabinets.' }
 ];
 module.exports = { esc, money, hashPassword, verifyPassword, createSession, destroySession, getUserFromCookie, parseCookies, addCredits, spendCredits, calcProjectPrice, SECTORS, OBJECTIVES, SITE_TYPES, PAGE_CHOICES, FEATURE_CHOICES, TEMPLATES };

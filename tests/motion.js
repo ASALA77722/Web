@@ -27,7 +27,6 @@ assert.match(views.brandStar(),/<svg class="brand-star"[^>]*aria-hidden="true"/)
 assert.doesNotMatch(views.homePage({}),/✳/);
 assert.match(page,/localStorage\.getItem\('motion'\)/);
 assert.match(views.homePage({}),/data-motion-scene/);
-assert.equal((views.homePage({}).match(/floating-coin/g) || []).length,5);
 assert.equal((views.moneyMotion().match(/floating-coin/g) || []).length,6);
 assert.match(views.moneyMotion(),/aria-hidden="true"/);
 assert.match(views.budgetToken(),/aria-hidden="true"/);

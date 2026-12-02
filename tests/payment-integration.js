@@ -21,8 +21,8 @@ async function listen(server){await new Promise(r=>server.listen(0,'127.0.0.1',r
     const admin=client(), user=client(), stranger=client();
     assert.equal((await admin.post('/connexion',{email:'admin@test.local',password:'AdminTest123!'})).location,'/app');
     for(const [c,email] of [[user,'client@example.test'],[stranger,'stranger@example.test']]) {await c.post('/inscription',{name:'Test',email,password:'password123'});assert.equal((await c.post('/connexion',{email,password:'password123'})).location,'/app');}
-    let r=await user.post('/configurateur?etape=1',{sector:'Restaurant'});const id=new URL(r.location,base).searchParams.get('projet');
-    for(const [step,data] of [[2,{objective:'Présenter mon entreprise'}],[3,{site_type:'Site professionnel'}],[6,{template:'moderne'}],[12,{name:'Site client'}]]) assert.equal((await user.post(`/configurateur?etape=${step}&projet=${id}`,data)).status,302);
+    let r=await user.post('/configurateur?etape=1',{site_type:'Site professionnel'});const id=new URL(r.location,base).searchParams.get('projet');
+    for(const [step,data] of [[2,{name:'Site client',sector:'Restaurant',objective:'Présenter mon entreprise',contact_name:'Client Test',contact_email:'client@example.test'}],[3,{template:'moderne'}],[7,{name:'Site client'}]]) assert.equal((await user.post(`/configurateur?etape=${step}&projet=${id}`,data)).status,302);
     const offerUrl=`/admin/projets/${id}/offre-test`;
     assert.equal((await user.post(offerUrl,{description:'Test',amount:'123.45'})).status,403);
     assert.equal((await admin.post(offerUrl,{description:'Test',amount:'-1'})).status,400);

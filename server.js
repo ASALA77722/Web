@@ -24,6 +24,12 @@ const InvoicePages = require('./invoice-pages');
 const ReservationList = require('./reservation-list');
 const W = require('./workspace-list');
 const I18n = require('./i18n');
+const Studio = require('./site-studio-data');
+const SafeUpload = require('./safe-upload');
+const { registerPublicPages } = require('./web-public-pages');
+const { registerConfigurator } = require('./web-configurator');
+const { registerClientPortal } = require('./web-client-portal');
+const { registerAdminStudio } = require('./web-admin-studio');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -52,7 +58,8 @@ app.post('/webhooks/stripe-test', express.raw({type:'application/json',limit:'25
 // Les formulaires POST doivent provenir de la même origine que le serveur.
 app.use((req, res, next) => {
   if (req.method !== 'POST') return next();
-  if (!req.is('application/x-www-form-urlencoded')) return res.status(415).send('Format de formulaire non pris en charge.');
+  const isProjectUpload = /^\/app\/projets\/\d+\/contenus\/fichier$/.test(req.path) && req.is('multipart/form-data');
+  if (!isProjectUpload && !req.is('application/x-www-form-urlencoded')) return res.status(415).send('Format de formulaire non pris en charge.');
   try {
     const origin = new URL(req.get('Origin') || '');
     if (origin.host !== req.get('Host') || !['http:', 'https:'].includes(origin.protocol) || req.get('Sec-Fetch-Site') === 'cross-site' || (process.env.NODE_ENV === 'production' && origin.origin !== new URL(process.env.BASE_URL).origin)) throw new Error();
@@ -122,10 +129,33 @@ function page(req, res, title, body, opts = {}) {
 }
 function appPage(req, res, title, body, opts = {}) {
   const u = req.user;
-  const links = [['/app', 'Vue d’ensemble'], ['/app/projets', 'Mes projets de site'], ['/app/gestion-projets', 'Projets & tâches'], ['/app/clients', 'Clients'], ['/app/devis', 'Devis'], ['/app/factures', 'Factures'], ['/app/reservations', 'Réservations'], ['/app/boutique', 'Boutique'], ['/app/outils', 'Outils de texte'], ['/app/studio', 'Studio graphique'], ['/app/documents', 'Documents'], ['/app/abonnement', 'Abonnement'], ['/app/commandes', 'Commandes'], ['/app/support', 'Assistance'], ['/app/parametres', 'Paramètres']];
-  const adminLink = u.role === 'admin' ? '<a href="/admin">⚙ Administration</a>' : '';
-  const breadcrumb = req.path !== '/app' ? `<nav class="app-breadcrumb" aria-label="Fil d’Ariane"><span>Vous êtes ici : <strong>${L.esc(title)}</strong></span><a class="btn btn-ghost" href="/app">← Retour au tableau de bord</a></nav>` : '';
-  const body2 = `<div class="app-shell"><aside class="app-side"><strong>Mon espace</strong><p class="muted">${L.esc(u.name || u.email)} · ${L.esc(u.plan)}</p><p class="muted">Crédits de texte : <strong>${u.credits}</strong></p><details class="app-menu" id="appMenu" open><summary>Navigation de l’espace</summary><div class="app-menu-links">${links.map(l => `<a ${req.path === l[0] ? 'aria-current="page"' : ''} href="${l[0]}">${l[1]}</a>`).join('')}${adminLink}${u.is_guest ? '<p class="muted">Espace invité temporaire</p>' : '<form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>'}</div></details></aside><div class="app-main"><div class="app-motion-header"><div><span class="section-index">VOTRE ESPACE DE TRAVAIL</span><span class="app-motion-line" aria-hidden="true"></span></div>${V.appMotion(req.path)}</div>${breadcrumb}${body}</div></div>`;
+  const isAdminSpace = req.path.startsWith('/admin') && u.role === 'admin';
+  const clientLinks = [
+    ['/app', 'Tableau de bord'],
+    ['/app/projets', 'Mes projets de site'],
+    ['/configurateur', 'Nouveau projet'],
+    ['/app/support', 'Messages & contact'],
+    ['/app/parametres', 'Mon compte']
+  ];
+  const adminLinks = [
+    ['/admin', 'Vue d’ensemble'],
+    ['/admin/projets', 'Demandes & projets'],
+    ['/admin/tarifs', 'Tarifs & options'],
+    ['/admin/modeles', 'Modèles & styles'],
+    ['/admin/realisations', 'Portfolio démo'],
+    ['/admin/contenus', 'Contenus & FAQ'],
+    ['/admin/utilisateurs', 'Clients & comptes'],
+    ['/admin/support', 'Messages & contact'],
+    ['/admin/parametres', 'Intégrations']
+  ];
+  const links = isAdminSpace ? adminLinks : clientLinks;
+  const switchLink = u.role === 'admin'
+    ? (isAdminSpace ? '<a href="/app">← Espace client</a>' : '<a href="/admin">⚙ Administration</a>')
+    : '';
+  const breadcrumb = req.path !== '/app' && req.path !== '/admin'
+    ? `<nav class="app-breadcrumb" aria-label="Fil d’Ariane"><span>Vous êtes ici : <strong>${L.esc(title)}</strong></span><a class="btn btn-ghost" href="${isAdminSpace ? '/admin' : '/app'}">← Retour au tableau de bord</a></nav>`
+    : '';
+  const body2 = `<div class="app-shell"><aside class="app-side"><strong>${isAdminSpace ? 'Administration Studio' : 'Espace client'}</strong><p class="muted">${L.esc(u.name || u.email)} · ${L.esc(u.role === 'admin' ? 'Administrateur' : 'Client')}</p><details class="app-menu" id="appMenu" open><summary>Navigation</summary><div class="app-menu-links">${links.map(l => `<a ${req.path === l[0] ? 'aria-current="page"' : ''} href="${l[0]}">${l[1]}</a>`).join('')}${switchLink}${u.is_guest ? '<p class="muted">Espace invité temporaire</p>' : '<form method="POST" action="/deconnexion"><button class="nav-link" type="submit">Déconnexion</button></form>'}</div></details></aside><div class="app-main"><div class="app-motion-header"><div><span class="section-index">${isAdminSpace ? 'GESTION DU STUDIO WEB' : 'SUIVI DE VOS PROJETS DE SITE'}</span><span class="app-motion-line" aria-hidden="true"></span></div>${V.appMotion(req.path)}</div>${breadcrumb}${body}</div></div>`;
   page(req, res, title, body2, opts);
 }
 function audit(userId, action) { db.prepare('INSERT INTO audit_events (user_id,action) VALUES (?,?)').run(userId,action); }
@@ -152,50 +182,27 @@ app.get('/preferences', (req, res) => {
 // ================= PAGES PUBLIQUES =================
 app.get('/', (req, res) => page(req, res, 'Accueil', V.homePage(getPricing()), { active: 'accueil' }));
 app.get('/fonctionnalites', (req, res) => page(req, res, 'Fonctionnalités', V.featuresPage()));
+registerPublicPages(app, { page, msg });
+
 app.get('/choisir', (req, res) => {
   const raw = req.query.budget;
   if (raw !== undefined && (typeof raw !== 'string' || !/^(?:0|[1-9]\d{0,6})(?:[.,]\d{1,2})?$/.test(raw))) return res.status(400).send('Budget invalide : saisissez un montant positif en euros.');
   const budget = raw === undefined ? null : Number(raw.replace(',', '.'));
   const pricing = getPricing();
   const choices = [
-    {name:'Site vitrine ou landing page', type:'Site vitrine', detail:'Calcul de base sur une page'},
-    {name:'Site professionnel, portfolio ou réservation', type:'Site professionnel', detail:'Calcul de base sur cinq pages'},
-    {name:'Site sur mesure', type:'Site sur mesure', detail:'Calcul de base sur dix pages'},
-    {name:'Site e-commerce', type:'Site e-commerce', detail:'Calcul de base sur cinq pages'}
-  ].map(c => ({...c, price:Passport.estimate({site_type:c.type}, pricing).total})).sort((a,b)=>a.price-b.price);
-  const visible = budget === null ? choices : choices.filter(c=>c.price<=budget);
-  page(req, res, 'Choisir selon mon budget', `<section class="wrap narrow"><a href="/tarifs">← Tous les tarifs</a><h1>Choisir selon mon budget</h1><p class="lead">Comparez les estimations de base et commencez avec les outils gratuits.</p>
-  <form method="GET" action="/choisir" class="card"><label>Budget indicatif pour le site, en euros<input name="budget" type="number" min="0" max="9999999" step="0.01" value="${L.esc(raw || '')}" required></label><button class="btn btn-primary">Comparer les bases</button> <a class="btn" href="/choisir">Tout voir</a></form>
-  <p>Comparaison des <strong>prix de base uniquement</strong>. Les pages supplémentaires et les options tarifées s’ajoutent. TVA, rédaction, domaine, hébergement et frais de tiers sont à confirmer : le montant final peut dépasser votre budget. Ce n’est ni un devis ni une offre achetable.</p>
-  ${budget !== null ? `<p>Budget saisi : <strong>${L.money(budget)}</strong></p>` : ''}<div class="grid-2">${visible.map(c=>`<article class="card"><h2>${L.esc(c.name)}</h2><p>${L.esc(c.detail)}</p><p class="price">${L.money(c.price)}</p><p class="muted">Estimation de base, hors options et frais à confirmer.</p></article>`).join('') || '<p>Aucune base ne correspond à ce budget. Les outils gratuits ci-dessous restent accessibles ; vous pouvez aussi demander une étude de votre besoin.</p>'}</div>
-  <div class="cta-row"><a class="btn btn-primary" href="/configurateur">Configurer mon projet</a><a class="btn" href="/tarifs">Voir tous les tarifs indicatifs</a></div><h2>Débuter gratuitement</h2><p>Avec un compte gratuit : suivi de clients et projets, brouillons de devis, demandes de réservation, catalogue interne et configurateur. Les outils de texte comprennent 20 crédits initiaux. Fonctions et limites à vérifier sur les pages correspondantes ; aucun paiement ni publication de site n’est disponible.</p><a class="btn" href="/inscription">Créer un compte gratuit</a></section>`);
+    { name: 'Site vitrine ou landing page', type: 'Site vitrine', detail: 'Base indicative (jusqu’à 3 pages)' },
+    { name: 'Site professionnel, portfolio ou réservation', type: 'Site professionnel', detail: 'Base indicative (jusqu’à 5 pages)' },
+    { name: 'Site sur mesure', type: 'Site sur mesure', detail: 'Base indicative (jusqu’à 10 pages)' },
+    { name: 'Site e-commerce', type: 'Site e-commerce', detail: 'Base indicative (jusqu’à 6 pages)' }
+  ].map(c => ({ ...c, price: Passport.estimate({ site_type: c.type }, pricing).total })).sort((a, b) => a.price - b.price);
+  const visible = budget === null ? choices : choices.filter(c => c.price <= budget);
+  page(req, res, 'Choisir selon mon budget', `<section class="wrap narrow studio-section"><a href="/tarifs">← Tous les tarifs</a><h1>Comparer selon votre budget</h1><p class="lead">Comparez les bases indicatives de nos types de sites avant d’ouvrir le configurateur.</p>
+  <form method="GET" action="/choisir" class="card"><label>Budget indicatif pour le site (€)<input name="budget" type="number" min="0" max="9999999" step="0.01" value="${L.esc(raw || '')}" required></label><button class="btn btn-primary">Comparer les bases</button> <a class="btn" href="/choisir">Tout voir</a></form>
+  <p class="muted">Comparaison sur les <strong>prix de départ indicatifs</strong> uniquement. Les pages supplémentaires et options choisies s’ajoutent. Domaine, hébergement et frais externes éventuels restent expliqués à part.</p>
+  ${budget !== null ? `<p>Budget saisi : <strong>${L.money(budget)}</strong></p>` : ''}<div class="grid-2">${visible.map(c => `<article class="card"><h2>${L.esc(c.name)}</h2><p>${L.esc(c.detail)}</p><p class="price">${L.money(c.price)}</p><a class="btn btn-outline" href="/configurateur?type=${encodeURIComponent(c.type)}">Configurer ce format →</a></article>`).join('') || '<p>Aucune base ne correspond directement à ce budget. Décrivez votre besoin dans le configurateur ou contactez-nous pour une étude sur mesure.</p>'}</div>
+  <div class="cta-row"><a class="btn btn-primary" href="/configurateur">Configurer mon projet en 7 étapes</a><a class="btn" href="/tarifs">Voir tous les tarifs</a></div></section>`, { active: 'tarifs' });
 });
-app.get('/tarifs', (req, res) => {
-  const p = getPricing();
-  const card = (name, price, desc, highlights, detail, href) => `<article class="offer-card"><div class="offer-top"><span class="offer-dot">${V.brandStar()}</span><span>ESTIMATION INDICATIVE</span></div><h3>${L.esc(name)}</h3><p class="offer-desc">${L.esc(desc)}</p><div class="offer-price">${L.esc(price)}</div><ul>${highlights.map(x=>`<li>${L.esc(x)}</li>`).join('')}</ul><details class="offer-detail"><summary>Découvrir les détails <span>↗</span></summary><p>${L.esc(detail)}</p><a class="text-link" href="${href}">En savoir plus ↗</a></details></article>`;
-  const section = (id, number, title, intro, cards) => `<section class="pricing-section" id="${id}"><div class="pricing-section-heading"><div><span class="section-index">${number} / TARIFS</span><h2>${title}</h2></div><p>${intro}</p></div><div class="offer-grid">${cards.join('')}</div></section>`;
-  const sites = [
-    card('Essentiel',L.money(p.site_essentiel),'Pour une présence simple.',['Base de 1 page','Estimation personnalisable'],'Pages et options tarifées ajoutées à la base. TVA, domaine, hébergement et périmètre à confirmer.','/configurateur'),
-    card('Professionnel',L.money(p.site_pro),'Pour présenter votre activité.',['Base de 5 pages','Estimation personnalisable'],'Portfolio et site de réservation utilisent aussi cette base. Les options sont ajoutées ; leur inclusion est à confirmer.','/configurateur'),
-    card('Premium',L.money(p.site_premium),'Pour un projet sur mesure.',['Base indicative de 10 pages','Périmètre à définir'],'Le montant affiché est une base indicative, pas un devis final pour un projet sur mesure.','/configurateur'),
-    card('E-commerce',L.money(p.site_ecommerce),'Pour préparer une boutique.',['Base de 5 pages','Fonctionnalités à définir'],'Boutique et paiement en ligne sont des options tarifées ajoutées à la base. Publication et paiement réels non intégrés.','/configurateur')];
-  const plans = [
-    card('Gratuit','0 €','Pour découvrir l’espace.',['Configurateur de site','20 crédits de texte initiaux'],'Fonctions en cours de développement. Aucune carte bancaire demandée.','/inscription'),
-    ...[['Starter',p.plan_starter],['Pro',p.plan_pro],['Business',p.plan_business]].map(([name,price])=>card(name,L.money(price)+' / mois','Une offre envisagée.',['Prix indicatif','Souscription indisponible'],'Les quotas et conditions restent à définir. Aucun abonnement payant ne peut être souscrit actuellement.','/app/abonnement')),
-    card('Entreprise','Sur devis','Pour les besoins spécifiques.',['Périmètre à définir','Souscription indisponible'],'Offre non disponible actuellement ; les conditions restent à définir.','/contact')];
-  const maint = [['Essentielle',p.maint_essentielle],['Professionnelle',p.maint_pro],['Premium',p.maint_premium]].map(([name,v])=>card(name,L.money(v)+' / mois','Une maintenance envisagée.',['Prix indicatif','Service indisponible'],'Le périmètre, les délais et les conditions restent à définir. Aucun achat possible actuellement.','/contact'));
-  const credits = [['100 crédits',p.credits_100],['300 crédits',p.credits_300],['1 000 crédits',p.credits_1000]].map(([name,v])=>card(name,L.money(v),'Pour les modèles de texte.',['Prix indicatif','Achat indisponible'],'Crédits pour des modèles déterministes locaux, sans IA externe. Les packs ne sont pas achetables.','/outils'));
-  const other = [['Page supplémentaire',p.page_supplementaire,'Au-delà des pages incluses dans la base.'],['Rédaction d’une page',p.redaction_page,'Prestation à confirmer.'],['Refonte graphique',p.refonte,'Prestation à confirmer.'],['Boutique',p.option_boutique,'Supplément au prix de base.'],['Paiement en ligne',p.option_paiement,'Supplément au prix de base.'],['Réservation',p.option_reservation,'Supplément au prix de base.'],['Espace client',p.option_espace_client,'Supplément au prix de base.'],['Multilingue',p.option_multilingue,'Supplément au prix de base.'],['Chat',p.option_chat,'Supplément au prix de base.']].map(([name,v,desc])=>card(name,L.money(v),desc,['Montant indicatif','Périmètre à confirmer'],'Les options tarifées du configurateur s’ajoutent à la base ; rédaction et refonte ne sont pas calculées automatiquement.','/configurateur'));
-  page(req,res,'Tarifs',`<div class="pricing-page wrap"><div class="pricing-hero"><div class="pricing-hero-content"><span class="section-index">UNE VISION CLAIRE / TARIFS</span><h1>À chaque idée,<br><em>son point de départ.</em></h1><p>Des repères pour imaginer votre projet. Chaque estimation reste à confirmer.</p><div class="cta-row"><a class="btn btn-primary" href="/configurateur">Créer mon projet ↗</a><a class="btn btn-outline" href="/choisir">Comparer selon mon budget →</a></div></div>${V.moneyMotion()}</div>
-  <div class="pricing-notice"><span>${V.brandStar()}</span><p>Les prix sont indicatifs et administrables, pas des offres achetables. Abonnements, maintenance et achat de crédits sont indisponibles ; une demande de site n’engage aucun paiement.</p></div>
-  <nav class="pricing-nav" aria-label="Catégories de tarifs"><a href="#sites">Création de sites</a><a href="#abonnements">Abonnements</a><a href="#maintenance">Maintenance</a><a href="#credits">Crédits de texte</a><a href="#services">Services complémentaires</a></nav>
-  ${section('sites','01','Création de sites','Une base qui évolue avec vos choix.',sites)}<p class="pricing-footnote">Pages et options tarifées s’ajoutent au prix de base. TVA, frais de domaine et d’hébergement externes à confirmer.</p>
-  ${section('abonnements','02','Abonnements','Des offres envisagées, sans souscription actuellement.',plans)}
-  ${section('maintenance','03','Maintenance','Prestations mensuelles envisagées, non disponibles.',maint)}
-  ${section('credits','04','Crédits de texte','Modèles de texte locaux, sans intelligence artificielle externe ; achat indisponible.',credits)}
-  ${section('services','05','Options de site & services complémentaires','Des repères pour composer votre projet.',other)}
-  <div class="pricing-ending"><h2>Une idée en tête ?</h2><p>Commençons par la définir ensemble.</p><a class="btn btn-primary" href="/configurateur">Créer mon projet ↗</a></div></div>`);
-});
+
 const CHOICE_ICON_MAP = {
   'Restaurant': 'food', 'Artisan': 'tool', 'Coiffeur': 'scissors', 'Garage': 'gear',
   'Entreprise de services': 'briefcase', 'Boutique': 'bag', 'Immobilier': 'home',
@@ -232,25 +239,20 @@ app.get('/partenaires', (req, res) => {
   page(req, res, 'Partenaires', `<section class="wrap"><h1>Partenaires & marketplace</h1><p class="lead">Services de partenaires sélectionnés. Les liens marqués « lien affilié » peuvent générer une commission pour la plateforme, uniquement lorsque le programme le prévoit.</p>
   ${rows.length ? `<div class="grid-3">${rows.map(r => `<div class="card"><h3>${L.esc(r.name)}</h3><p>${L.esc(r.description)}</p><p><strong>${L.esc(r.price)}</strong> · ${L.esc(r.category)}</p><p class="muted">Commission : ${r.commission_status === 'confirmé' ? L.esc(r.commission_rate) + ' % (confirmée)' : 'non confirmée — aucun montant comptabilisé'}</p>${safePartnerUrl(r.url) ? `<a class="btn btn-ghost" href="${L.esc(safePartnerUrl(r.url))}" target="_blank" rel="sponsored noopener">Visiter le fournisseur ${r.commission_status === 'confirmé' ? '(lien affilié)' : ''}</a>` : '<span class="muted">Lien fournisseur indisponible.</span>'}</div>`).join('')}</div>` : '<p>Aucun partenaire publié pour le moment. Les offres partenaires apparaîtront ici dès leur validation.</p>'}</section>`);
 });
-app.get('/faq', (req, res) => page(req, res, 'FAQ', `<section class="wrap narrow"><h1>Questions fréquentes</h1>
-<details><summary>Comment créer mon site ?</summary><p>Utilisez le configurateur en 12 étapes, puis envoyez votre demande de devis depuis votre espace.</p></details>
-<details><summary>Comment payer ?</summary><p>Le paiement en ligne et les abonnements ne sont pas intégrés.</p></details>
-<details><summary>Comment annuler ?</summary><p>La gestion des abonnements n’est pas encore disponible.</p></details>
-<details><summary>Mes données sont-elles en sécurité ?</summary><p>Mots de passe hachés, sessions signées, accès administrateur séparé. Voir la politique de confidentialité.</p></details></section>`));
-app.get('/contact', (req, res) => page(req, res, 'Contact', `<section class="wrap narrow"><h1>Contact</h1>${req.query.ok ? msg('Message enregistré. Aucune notification email automatique n’est envoyée.') : ''}<p>Pour toute question, créez une demande d’assistance depuis votre espace (gratuit), ou écrivez-nous via le formulaire ci-dessous.</p><form method="POST" action="/contact"><label>Nom<input name="name" maxlength="160" required></label><label>Email<input name="email" type="email" maxlength="254" required></label><label>Message<textarea name="message" rows="5" maxlength="5000" required></textarea></label><button class="btn btn-primary" type="submit">Envoyer</button></form></section>`));
 app.post('/contact', rateLimit, (req, res) => {
   const {name, email, message} = req.body;
   if (typeof name !== 'string' || !name.trim() || name.length > 160 || typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof message !== 'string' || !message.trim() || message.length > 5000) return res.status(400).send('Informations de contact invalides.');
   db.prepare("INSERT INTO support_tickets (user_id, category, subject, message) VALUES (0, 'autre', ?, ?)").run('Contact site : ' + name.trim(), message.trim() + ' — contact : ' + email);
   res.redirect('/contact?ok=1');
 });
-app.get('/cgv', (req, res) => page(req, res, 'Conditions générales', V.legalPage('Conditions générales', '<p>Les services sont fournis tels quels. Les tarifs affichés sont ceux en vigueur au moment de la commande. Un abonnement n’est actif qu’après confirmation du paiement. Les offres payantes et la résiliation automatique ne sont pas disponibles. Les commissions partenaires ne sont comptabilisées que lorsqu’elles sont confirmées par le fournisseur.</p><p>Ce document est un modèle à faire valider par un professionnel du droit avant exploitation commerciale.</p>')));
-app.get('/politique-confidentialite', (req, res) => page(req, res, 'Confidentialité', V.legalPage('Politique de confidentialité', '<p>Nous collectons uniquement les données nécessaires au fonctionnement du service (compte, projets, commandes). Les mots de passe sont hachés et jamais stockés en clair. Vous pouvez télécharger une copie JSON de vos données depuis les paramètres. La suppression du compte est proposée dans les paramètres ; les obligations de conservation et les données hors du compte doivent être examinées avant exploitation. Aucune donnée bancaire n’est stockée par la plateforme.</p><p>Ce document est un modèle à faire valider avant exploitation commerciale.</p>')));
-app.get('/mentions-legales', (req, res) => page(req, res, 'Mentions légales', V.legalPage('Mentions légales', '<p>Éditeur : PlateformePro (à compléter : raison sociale, adresse, SIRET, contact). Hébergement : à compléter selon votre hébergeur. Directeur de la publication : à compléter.</p>')));
-app.get('/cookies', (req, res) => page(req, res, 'Cookies', V.legalPage('Gestion des cookies', '<p>Ce site utilise un cookie de session strictement nécessaire à la connexion. Aucun cookie publicitaire n’est déposé sans votre consentement.</p>')));
+app.get('/cgv', (req, res) => page(req, res, 'Conditions générales', V.legalPage('Conditions générales', '<p>Les services sont fournis tels quels. Les tarifs de départ sont des estimations indicatives validées par devis personnalisé avant tout démarrage de prestation.</p><p>Ce document est un modèle à faire valider par un professionnel du droit avant exploitation commerciale.</p>')));
+app.get('/politique-confidentialite', (req, res) => page(req, res, 'Confidentialité', V.legalPage('Politique de confidentialité', '<p>Nous collectons uniquement les données nécessaires au fonctionnement du service (compte, projets, devis, fichiers déposés). Les mots de passe sont hachés et jamais stockés en clair. Vous pouvez télécharger une copie JSON de vos données depuis votre compte.</p><p>Ce document est un modèle à faire valider avant exploitation commerciale.</p>')));
+app.get('/mentions-legales', (req, res) => page(req, res, 'Mentions légales', V.legalPage('Mentions légales', '<p>Éditeur : AtelierWeb — Création de sites internet sur mesure (à compléter : raison sociale, adresse, SIRET, contact). Hébergement : à compléter selon votre hébergeur.</p>')));
+app.get('/cookies', (req, res) => page(req, res, 'Cookies', V.legalPage('Gestion des cookies', '<p>Ce site utilise un cookie de session strictement nécessaire à la connexion et un cookie de brouillon pour sauvegarder votre configuration en cours. Aucun cookie publicitaire n’est déposé.</p>')));
 app.get('/sitemap.xml', (req, res) => {
   const base = process.env.BASE_URL || ('http://localhost:' + PORT);
-  const urls = ['/', '/fonctionnalites', '/tarifs', '/choisir', '/solutions', '/configurateur', '/outils', '/partenaires', '/faq', '/contact', ...L.SECTORS.map(s => '/solutions/' + encodeURIComponent(s))];
+  const demos = Studio.getPortfolio(true).map(d => '/realisations/' + encodeURIComponent(d.slug));
+  const urls = ['/', '/realisations', '/tarifs', '/choisir', '/fonctionnement', '/configurateur', '/faq', '/contact', ...demos];
   res.set('Content-Type', 'application/xml');
   res.send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(u => `<url><loc>${base}${u}</loc></url>`).join('')}</urlset>`);
 });
@@ -280,7 +282,8 @@ app.post('/connexion', rateLimit, (req, res) => {
   const cookie = L.createSession(u.id);
   audit(u.id, 'connexion');
   res.setHeader('Set-Cookie', `sid=${encodeURIComponent(cookie)}; HttpOnly; Path=/; SameSite=Lax; ${process.env.BASE_URL?.startsWith('https://') ? 'Secure; ' : ''}Max-Age=${30 * 24 * 3600}`);
-  const next = typeof req.body.next === 'string' && /^\/(?!\/|\\)[^\r\n]*$/.test(req.body.next) ? req.body.next : '/app';
+  const rawNext = typeof req.body.next === 'string' && req.body.next ? req.body.next : req.query.next;
+  const next = typeof rawNext === 'string' && /^\/(?!\/|\\)[^\r\n]*$/.test(rawNext) ? rawNext : '/app';
   res.redirect(next);
 });
 app.get('/deconnexion', (req, res) => page(req, res, 'Déconnexion', `<section class="wrap narrow"><h1>Déconnexion</h1><p>Voulez-vous quitter votre session ?</p><form method="POST" action="/deconnexion"><button class="btn btn-primary">Se déconnecter</button></form></section>`));
@@ -333,205 +336,36 @@ app.post('/reinitialiser', rateLimit, (req, res) => {
   res.redirect('/connexion?reset=1');
 });
 
-// ================= CONFIGURATEUR (12 étapes) =================
-const CFG_STEPS = ['Activité', 'Objectif', 'Type de site', 'Pages', 'Identité visuelle', 'Modèle graphique', 'Fonctionnalités', 'Contenu', 'Référencement', 'Domaine & hébergement', 'Récapitulatif', 'Demande de devis'];
-function cfgForm(step, proj, pricing) {
-  const P = proj || {};
-  const pages = JSON.parse(P.pages || '[]'), feats = JSON.parse(P.features || '[]');
-  const optionText = x => { const option = Passport.OPTIONS.find(o => o[0] === x); return option ? '+ ' + L.money(pricing[option[1]]) : 'Sur devis · non chiffré'; };
-  const checks = (list, sel, name) => `<div class="choice-grid">${list.map(x => `<label class="choice-card"><input type="checkbox" name="${name}" value="${L.esc(x)}" ${sel.includes(x) ? 'checked' : ''}>${choiceIcon(x)}<span class="choice-body"><span class="choice-label">${L.esc(x)}</span>${name === 'features' ? `<small data-feature-price="${L.esc(x)}">${L.esc(optionText(x))}</small>` : ''}</span></label>`).join('')}</div>`;
-  const radios = (list, sel, name) => `<div class="choice-grid">${list.map(x => `<label class="choice-card"><input type="radio" name="${name}" value="${L.esc(x)}" ${sel === x ? 'checked' : ''}>${choiceIcon(x)}<span class="choice-body"><span class="choice-label">${L.esc(x)}</span>${name === 'site_type' ? `<small data-type-price="${L.esc(x)}">Base indicative ${L.money(Passport.estimate({site_type:x},pricing).total)} · ${Passport.BASES[x][2]} page(s) incluse(s)${x === 'Site sur mesure' ? ' · complément sur devis' : ''}</small>` : ''}</span></label>`).join('')}</div>`;
-  const idn = JSON.parse(P.identity || '{}'), cont = JSON.parse(P.content || '{}'), seo = JSON.parse(P.seo || '{}'), dom = JSON.parse(P.domain || '{}');
-  switch (step) {
-    case 1: return `<h2>Étape 1 — Votre activité</h2>${radios(L.SECTORS, P.sector, 'sector')}`;
-    case 2: return `<h2>Étape 2 — Objectif du site</h2>${radios(L.OBJECTIVES, P.objective, 'objective')}`;
-    case 3: return `<h2>Étape 3 — Type de site</h2>${radios(L.SITE_TYPES, P.site_type, 'site_type')}`;
-    case 4: return `<h2>Étape 4 — Pages souhaitées</h2><p class="muted">${P.site_type && Passport.BASES[P.site_type] ? `${Passport.BASES[P.site_type][2]} page(s) incluse(s) dans la base ${L.esc(P.site_type)}.` : 'Choisissez un type de site pour connaître le nombre de pages incluses.'} Au-delà : <span data-page-price>${L.money(pricing.page_supplementaire)}</span> par page supplémentaire.</p>${checks(L.PAGE_CHOICES, pages, 'pages')}<label>Pages personnalisées (une par ligne, maximum 10)<textarea name="custom_page" maxlength="1000" placeholder="Ex : Tarifs spécifiques">${L.esc(pages.filter(x => !L.PAGE_CHOICES.includes(x)).join('\n'))}</textarea></label>`;
-    case 5: return `<h2>Étape 5 — Identité visuelle</h2><p class="muted">Aucun supplément calculé pour ces choix. Périmètre à confirmer au devis.</p><label>Couleur principale<input type="color" name="color_main" value="${L.esc(idn.color_main || '#2563eb')}"></label><label>Couleur secondaire<input type="color" name="color_second" value="${L.esc(idn.color_second || '#f59e0b')}"></label><label>Typographie<select name="font"><option ${idn.font === 'Sans-serif' ? 'selected' : ''}>Sans-serif</option><option ${idn.font === 'Serif' ? 'selected' : ''}>Serif</option><option ${idn.font === 'Moderne' ? 'selected' : ''}>Moderne</option></select></label><label>Style général<select name="style"><option ${idn.style === 'Moderne' ? 'selected' : ''}>Moderne</option><option ${idn.style === 'Classique' ? 'selected' : ''}>Classique</option><option ${idn.style === 'Élégant' ? 'selected' : ''}>Élégant</option><option ${idn.style === 'Minimal' ? 'selected' : ''}>Minimal</option></select></label><label>Forme des boutons<select name="btn_shape"><option ${idn.btn_shape === 'Arrondis' ? 'selected' : ''}>Arrondis</option><option ${idn.btn_shape === 'Rectangulaires' ? 'selected' : ''}>Rectangulaires</option></select></label>`;
-    case 6: return `<h2>Étape 6 — Direction graphique</h2><p>Directions indicatives, sans supplément calculé : aucun modèle prêt à publier. Périmètre à confirmer au devis.</p><div class="grid-3">${L.TEMPLATES.map(t => `<label class="card check-card"><input type="radio" name="template" value="${t.id}" ${P.template === t.id ? 'checked' : ''}><strong>${t.name}</strong><p>${t.desc}</p></label>`).join('')}</div>`;
-    case 7: return `<h2>Étape 7 — Fonctionnalités</h2><p class="muted">Chaque option tarifée s’ajoute à la base, y compris pour un site e-commerce. Les autres fonctionnalités sont à chiffrer sur devis.</p>${checks(L.FEATURE_CHOICES, feats, 'features')}`;
-    case 8: return `<h2>Étape 8 — Contenu</h2><p>Possédez-vous déjà ces éléments ?</p>${['logo', 'textes', 'photos', 'coordonnées', 'couleurs', 'infos commerciales'].map(x => `<label class="check"><input type="checkbox" name="have_${x}" ${cont[x] ? 'checked' : ''}> ${x}</label>`).join('')}<p class="muted">Si non, rédaction indicative : ${L.money(pricing.redaction_page)} / page, à confirmer sur devis et non incluse dans le total automatique.</p>`;
-    case 9: return `<h2>Étape 9 — Référencement</h2><label>Titre SEO<input name="seo_title" value="${L.esc(seo.title || '')}" placeholder="Ex : Restaurant à Paris — Cuisine maison"></label><label>Description SEO<input name="seo_desc" value="${L.esc(seo.desc || '')}"></label><label>Localisation<input name="seo_local" value="${L.esc(seo.local || '')}"></label>`;
-    case 10: return `<h2>Étape 10 — Domaine & hébergement</h2><p class="muted">Aucun domaine gratuit ni hébergement permanent gratuit n’est promis. Choisissez une option :</p><label class="check"><input type="radio" name="hosting" value="Je possède déjà un domaine" ${dom.hosting === 'Je possède déjà un domaine' ? 'checked' : ''}> Je possède déjà un domaine</label><label class="check"><input type="radio" name="hosting" value="Achat d’un domaine à prévoir" ${dom.hosting === 'Achat d’un domaine à prévoir' ? 'checked' : ''}> Achat d’un domaine à prévoir (coût annuel selon extension)</label><label class="check"><input type="radio" name="hosting" value="Hébergement à prévoir" ${dom.hosting === 'Hébergement à prévoir' ? 'checked' : ''}> Hébergement à prévoir (forfait mensuel selon prestataire)</label>`;
-    case 11: {
-      const breakdown = Passport.estimate(P, pricing);
-      const price = breakdown.total;
-      return `<h2>Étape 11 — Récapitulatif</h2><ul class="mini-list"><li>Activité : ${L.esc(P.sector || '—')}</li><li>Objectif : ${L.esc(P.objective || '—')}</li><li>Type : ${L.esc(P.site_type || '—')}</li><li>Pages (${pages.length}) : ${pages.map(L.esc).join(', ') || '—'}</li><li>Modèle : ${L.esc(P.template || '—')}</li><li>Fonctionnalités : ${feats.map(L.esc).join(', ') || '—'}</li><li>Identité : ${L.esc(JSON.stringify(idn))}</li><li>Éléments disponibles : ${L.esc(Object.entries(cont).filter(([k,v]) => v).map(([k]) => k).join(', ') || '—')}</li><li>SEO : ${L.esc(JSON.stringify(seo))}</li><li>Domaine et hébergement : ${L.esc(dom.hosting || '—')}</li></ul><h3>Comment est calculée l’estimation</h3><ul class="mini-list">${breakdown.items.map(x => `<li>${L.esc(x.label)} · ${x.quantity} × ${L.money(x.unit)} = ${L.money(x.total)}</li>`).join('')}</ul><p class="price">Prix estimé : ${L.money(price)}</p><p class="muted">Estimation indicative, pas un devis final : Frais externes de domaine et hébergement : à confirmer auprès des fournisseurs, non inclus. TVA, autres frais de tiers et périmètre à confirmer. Chaque option tarifée est ajoutée au prix de base ; vérifiez les inclusions avec le prestataire. Les options non tarifées automatiquement peuvent nécessiter un devis complémentaire.</p>${P.id ? `<a class="btn btn-ghost" href="/app/projets/${P.id}/passeport">Voir mon passeport de projet</a>` : ''}`;
-    }
-    case 12: return `<h2>Étape 12 — Demande de devis</h2><label>Nom du projet<input name="name" value="${L.esc(P.name || '')}" required></label><p class="muted">Votre demande est enregistrée dans votre espace et visible par l’administrateur. Aucun email ni paiement automatique.</p>`;
-  }
-  return '';
-}
-// Prévisualisation sans écriture : le calcul utilise les mêmes règles et tarifs serveur que la demande.
-app.post('/configurateur/estimation', requireAuth, (req, res) => {
-  const b = req.body;
-  if (typeof b.project !== 'string' || !/^[1-9]\d{0,14}$/.test(b.project)) return res.status(400).json({error:'Projet invalide'});
-  const p = db.prepare('SELECT * FROM projects WHERE id=? AND user_id=?').get(b.project,req.user.id);
-  if (!p) return res.status(404).json({error:'Projet introuvable'});
-  if (p.status !== 'brouillon') return res.status(409).json({error:'Demande déjà transmise'});
-  const step=Number(b.step), list = v => v === undefined ? [] : Array.isArray(v) ? v : [v];
-  if (!Number.isInteger(step) || step < 3 || step > 12) return res.status(400).json({error:'Étape invalide'});
-  if (step === 3) {
-    if (b.site_type && !L.SITE_TYPES.includes(b.site_type)) return res.status(400).json({error:'Type invalide'});
-    p.site_type = b.site_type || '';
-  }
-  if (step === 4) {
-    const pages=list(b.pages), custom=b.custom_page || '';
-    if (pages.length>L.PAGE_CHOICES.length || pages.some(x=>typeof x!=='string'||!L.PAGE_CHOICES.includes(x)) || typeof custom!=='string' || custom.length>1000 || custom.split('\n').filter(x=>x.trim()).length>10 || custom.split('\n').some(x=>x.trim().length>100)) return res.status(400).json({error:'Pages invalides'});
-    p.pages=JSON.stringify([...new Set([...pages,...custom.split('\n').map(x=>x.trim()).filter(Boolean)])]);
-  }
-  if (step === 7) {
-    const features=list(b.features);
-    if(features.length>L.FEATURE_CHOICES.length || features.some(x=>typeof x!=='string'||!L.FEATURE_CHOICES.includes(x))) return res.status(400).json({error:'Options invalides'});
-    p.features=JSON.stringify([...new Set(features)]);
-  }
-  if (!p.site_type) return res.json({ready:false});
-  const pricing=getPricing(), estimate=Passport.estimate(p,pricing), features=JSON.parse(p.features || '[]');
-  const typePrices=Object.fromEntries(L.SITE_TYPES.map(x=>[x,`Base indicative ${L.money(Passport.estimate({site_type:x},pricing).total)} · ${Passport.BASES[x][2]} page(s) incluse(s)${x === 'Site sur mesure' ? ' · complément sur devis' : ''}`]));
-  const featurePrices=Object.fromEntries(Passport.OPTIONS.map(([name,key])=>[name,'+ '+L.money(pricing[key])]));
-  res.json({ready:true, total:L.money(estimate.total), count:Array.isArray(features)?features.length:0, items:estimate.items.map(i=>`${i.label} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}`), typePrices, featurePrices, pagePrice:L.money(pricing.page_supplementaire)});
-});
-app.get('/configurateur', (req, res) => {
-  const u = currentUser(req);
-  let proj = null;
-  if (req.query.projet !== undefined && (typeof req.query.projet !== 'string' || !/^[1-9]\d{0,14}$/.test(req.query.projet))) return res.status(400).send('Identifiant de projet invalide.');
-  if (req.query.projet && u) proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.query.projet, u.id);
-  const step = Number(req.query.etape || 1);
-  if (!Number.isInteger(step) || step < 1 || step > 12) return res.status(400).send('Étape invalide.');
-  const pricing = getPricing();
-  const stepsNav = CFG_STEPS.map((s, i) => proj ? `<a href="/configurateur?projet=${proj.id}&etape=${i + 1}" class="${i + 1 === step ? 'on' : ''}">${i + 1}. ${s}</a>` : `<span class="${i + 1 === step ? 'on' : ''}">${i + 1}. ${s}</span>`).join('');
-  if (!u) return page(req, res, 'Configurateur de site', `<section class="wrap narrow"><h1>Configurateur de site</h1><p>Connectez-vous ou créez un compte gratuit avant de commencer : vos réponses seront enregistrées et vous pourrez reprendre votre projet.</p><div class="cta-row"><a class="btn btn-primary" href="/inscription">Créer un compte</a><a class="btn" href="/connexion?next=%2Fconfigurateur">Se connecter</a></div></section>`);
-  if (req.query.projet && !proj) return res.status(404).send('Projet introuvable.');
-  if (proj && proj.status !== 'brouillon') return page(req, res, 'Demande transmise', `<section class="wrap narrow"><h1>Demande déjà transmise</h1><p>La demande est figée. Contactez le support pour toute modification.</p><a class="btn btn-primary" href="/app/projets/${proj.id}/passeport">Voir le passeport</a> <a class="btn" href="/app/projets">Mes projets</a></section>`);
-  if (!proj && step > 1) return res.redirect('/configurateur');
-  const estimate = proj?.site_type ? Passport.estimate(proj,pricing) : null;
-  const selectedFeatures = proj ? JSON.parse(proj.features || '[]') : [];
-  const panel = step >= 3 && proj ? `<aside class="estimate-panel" id="estimatePanel" data-project="${proj.id}" data-step="${step}"><div class="estimate-heading"><span>VOTRE BUDGET</span><span>${V.brandStar()}</span></div><p class="estimate-label">Estimation actuelle ${V.budgetToken()}</p><strong class="estimate-total" id="estimateTotal" aria-live="polite">${estimate ? L.money(estimate.total) : 'Choisissez un type de site'}</strong><p class="estimate-count" id="estimateCount">${selectedFeatures.length} fonctionnalité(s) sélectionnée(s)</p><details class="estimate-details"><summary>Voir le récapitulatif <span>↗</span></summary><ul id="estimateItems">${estimate ? estimate.items.map(i=>`<li>${L.esc(i.label)} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}</li>`).join('') : '<li>Sélectionnez un type de site.</li>'}</ul><p>Montant partiel indicatif. Fonctionnalités non chiffrées, rédaction, TVA et frais externes : sur devis ou à confirmer, non inclus.</p></details><p class="estimate-status" id="estimateStatus" aria-live="polite">Prix selon les choix enregistrés.</p></aside>` : '';
-  const body = `<section class="wrap wizard"><div class="wizard-heading"><div class="wizard-heading-row"><div><span class="section-index">VOTRE PROJET / CONFIGURATEUR</span><h1>Une idée prend forme.</h1><p class="muted">Étape ${step} sur 12 · ${CFG_STEPS[step-1]}</p></div>${V.wizardMotion(step)}</div><progress class="wizard-progress" max="12" value="${step}" aria-label="Progression du configurateur : étape ${step} sur 12"></progress><p class="steps-nav">${stepsNav}</p></div>
-  ${req.query.ok ? msg('Étape enregistrée.') : ''}${req.query.err ? msg('Veuillez remplir cette étape.', false) : ''}
-  <div class="wizard-layout"><div class="wizard-content"><form id="wizardForm" method="POST" action="/configurateur?etape=${step}${proj ? '&projet=' + proj.id : ''}">${cfgForm(step, proj || (L.SECTORS.includes(req.query.secteur) ? {sector:req.query.secteur} : null), pricing)}
-  <div class="cta-row wizard-actions">${step > 1 ? `<a class="btn btn-ghost" href="/configurateur?etape=${step - 1}${proj ? '&projet=' + proj.id : ''}">← Retour</a>` : ''}<button class="btn btn-primary" type="submit">${step === 12 ? 'Envoyer ma demande' : 'Continuer →'}</button></div></form>
-  <p class="muted">${u.is_guest ? 'Mode invité : réponses temporaires, elles peuvent être effacées après une mise en veille.' : 'Vos réponses sont enregistrées en cliquant sur Continuer. Les modifications non enregistrées sont perdues si vous quittez la page.'}</p></div>${panel}</div></section>`;
-  page(req, res, 'Configurateur de site', body);
-});
-app.post('/configurateur', requireAuth, (req, res) => {
-  const u = req.user;
-  const step = Number(req.query.etape || 1);
-  if (req.query.projet !== undefined && (typeof req.query.projet !== 'string' || !/^[1-9]\d{0,14}$/.test(req.query.projet))) return res.status(400).send('Identifiant de projet invalide.');
-  let proj = req.query.projet ? db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.query.projet, u.id) : null;
-  if (req.query.projet && !proj) return res.status(404).send('Projet introuvable.');
-  if (proj && proj.status !== 'brouillon') return res.status(409).send('Demande déjà envoyée : contactez le support pour toute modification.');
-  if (!proj && step !== 1) return res.status(400).send('Commencez à la première étape.');
-  if (!Number.isInteger(step) || step < 1 || step > 12) return res.status(400).send('Étape invalide.');
-  if ((step === 1 && !L.SECTORS.includes(req.body.sector)) || (step === 2 && !L.OBJECTIVES.includes(req.body.objective)) || (step === 3 && !L.SITE_TYPES.includes(req.body.site_type)) || (step === 6 && !L.TEMPLATES.some(t => t.id === req.body.template))) return res.redirect(`/configurateur?etape=${step}${proj ? '&projet=' + proj.id : ''}&err=1`);
-  const b = req.body;
-  const list = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
-  if (step === 4) {
-    const pages = list(b.pages), custom = b.custom_page || '';
-    if (pages.length > L.PAGE_CHOICES.length || pages.some(x => typeof x !== 'string' || !L.PAGE_CHOICES.includes(x)) || typeof custom !== 'string' || custom.length > 1000 || custom.split('\n').filter(x=>x.trim()).length > 10 || custom.split('\n').some(x=>x.trim().length > 100)) return res.status(400).send('Pages invalides.');
-  }
-  if (step === 5 && (['color_main','color_second'].some(k => b[k] !== undefined && (typeof b[k] !== 'string' || !/^#[0-9a-f]{6}$/i.test(b[k]))) || (b.font !== undefined && !['Sans-serif','Serif','Moderne'].includes(b.font)) || (b.style !== undefined && !['Moderne','Classique','Élégant','Minimal'].includes(b.style)) || (b.btn_shape !== undefined && !['Arrondis','Rectangulaires'].includes(b.btn_shape)))) return res.status(400).send('Identité visuelle invalide.');
-  if (step === 7 && (list(b.features).length > L.FEATURE_CHOICES.length || list(b.features).some(x=>typeof x !== 'string' || !L.FEATURE_CHOICES.includes(x)))) return res.status(400).send('Fonctionnalités invalides.');
-  if (step === 8 && ['have_logo','have_textes','have_photos','have_coordonnées','have_couleurs','have_infos commerciales'].some(k => b[k] !== undefined && !['on','1'].includes(b[k]))) return res.status(400).send('Contenu invalide.');
-  if (step === 9 && ['seo_title','seo_desc','seo_local'].some(k=>b[k] !== undefined && (typeof b[k] !== 'string' || b[k].length > 500))) return res.status(400).send('Champs SEO invalides.');
-  if (step === 10 && b.hosting !== undefined && !['Je possède déjà un domaine','Achat d’un domaine à prévoir','Hébergement à prévoir'].includes(b.hosting)) return res.status(400).send('Option de domaine invalide.');
-  const upd = {};
-  if (step === 1) upd.sector = b.sector;
-  if (step === 2) upd.objective = b.objective;
-  if (step === 3) upd.site_type = b.site_type;
-  if (step === 4) { const custom = (b.custom_page || '').split('\n').map(x=>x.trim()).filter(Boolean); upd.pages = JSON.stringify([...new Set([...list(b.pages), ...custom])]); }
-  if (step === 5) upd.identity = JSON.stringify({ color_main: b.color_main, color_second: b.color_second, font: b.font, style: b.style, btn_shape: b.btn_shape });
-  if (step === 6) upd.template = b.template;
-  if (step === 7) upd.features = JSON.stringify([...new Set(list(b.features))]);
-  if (step === 8) upd.content = JSON.stringify({ logo: !!b.have_logo, textes: !!b.have_textes, photos: !!b.have_photos, coordonnées: !!b.have_coordonnées, couleurs: !!b.have_couleurs, 'infos commerciales': !!b['have_infos commerciales'] });
-  if (step === 9) upd.seo = JSON.stringify({ title: b.seo_title, desc: b.seo_desc, local: b.seo_local });
-  if (step === 10) upd.domain = JSON.stringify({ hosting: b.hosting });
-  // Une seule transaction sérialise modifications et envoi, même sur plusieurs processus.
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    if (!proj) {
-      const info = db.prepare('INSERT INTO projects (user_id, name, sector) VALUES (?, ?, ?)').run(u.id, 'Projet de site', b.sector);
-      proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(info.lastInsertRowid, u.id);
-    } else {
-      proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(proj.id, u.id);
-      if (!proj) { db.exec('ROLLBACK'); return res.status(404).send('Projet introuvable.'); }
-      if (proj.status !== 'brouillon') { db.exec('ROLLBACK'); return res.status(409).send('Demande déjà envoyée : contactez le support pour toute modification.'); }
-    }
-    if (step === 12) {
-      if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 200 || !L.SECTORS.includes(proj.sector) || !L.OBJECTIVES.includes(proj.objective) || !L.SITE_TYPES.includes(proj.site_type) || !L.TEMPLATES.some(t=>t.id===proj.template)) { db.exec('ROLLBACK'); return res.status(400).send('Complétez les étapes essentielles avant de demander un devis.'); }
-      const estimate = Passport.estimate(proj, getPricing());
-      db.prepare("UPDATE projects SET name=?, status='devis demandé', price=?, price_snapshot=?, updated_at=datetime('now') WHERE id=? AND user_id=? AND status='brouillon'").run(b.name.trim(), estimate.total, JSON.stringify(estimate), proj.id, u.id);
-      audit(u.id, 'demande de site envoyée');
-      db.exec('COMMIT');
-      return res.redirect('/app/projets?ok=1');
-    }
-    const entries = Object.entries(upd).filter(([,v])=>v !== undefined);
-    if (entries.length) db.prepare(`UPDATE projects SET ${entries.map(([k])=>`${k}=?`).join(',')}, updated_at=datetime('now') WHERE id=? AND user_id=? AND status='brouillon'`).run(...entries.map(([,v])=>v),proj.id,u.id);
-    if (step === 11) {
-      const fresh = db.prepare('SELECT * FROM projects WHERE id=? AND user_id=?').get(proj.id,u.id);
-      db.prepare('UPDATE projects SET price=? WHERE id=? AND user_id=?').run(L.calcProjectPrice(fresh,getPricing()),proj.id,u.id);
-    }
-    db.prepare("UPDATE projects SET wizard_step=MAX(wizard_step,?), updated_at=datetime('now') WHERE id=? AND user_id=?").run(step+1,proj.id,u.id);
-    db.exec('COMMIT');
-  } catch (err) { db.exec('ROLLBACK'); throw err; }
-  res.redirect(`/configurateur?etape=${step + 1}&projet=${proj.id}&ok=1`);
-});
+// ================= CONFIGURATEUR GUIDÉ 7 ÉTAPES =================
+registerConfigurator(app, { currentUser, page, msg, audit });
 
-// ================= ESPACE UTILISATEUR =================
-app.get('/app', requireAuth, (req, res) => {
-  const u = req.user;
-  const stats = {
-    projets: db.prepare('SELECT COUNT(*) c FROM projects WHERE user_id = ?').get(u.id).c,
-    clients: db.prepare('SELECT COUNT(*) c FROM clients WHERE user_id = ?').get(u.id).c,
-    devis: db.prepare('SELECT COUNT(*) c FROM quotes WHERE user_id = ?').get(u.id).c,
-    factures: db.prepare('SELECT COUNT(*) c FROM invoices WHERE user_id = ?').get(u.id).c,
-    resa: db.prepare('SELECT COUNT(*) c FROM reservations WHERE user_id = ?').get(u.id).c,
-    produits: db.prepare('SELECT COUNT(*) c FROM products WHERE user_id = ?').get(u.id).c
-  };
-  const followups = db.prepare("SELECT id,name,next_action,followup_date FROM clients WHERE user_id = ? AND followup_date != '' ORDER BY followup_date, id LIMIT 5").all(u.id);
-  const today = new Date().toISOString().slice(0,10);
-  const statLinks = [
-    ['projets','Projets de site','/app/projets'], ['clients','Clients','/app/clients'], ['devis','Devis','/app/devis'],
-    ['factures','Factures','/app/factures'], ['resa','Réservations','/app/reservations'], ['produits','Produits','/app/boutique']
-  ];
-  appPage(req, res, 'Tableau de bord', `<section class="overview-hero"><div><span class="section-index">VOTRE ACTIVITÉ / COCKPIT</span><h1>Vue d’ensemble</h1><p>Bonjour ${L.esc(u.name || u.email)} — offre ${L.esc(u.plan)} · ${u.credits} crédits de texte</p><div class="cta-row"><form method="POST" action="/app/projets/rapide"><button class="btn btn-primary" type="submit">+ Site rapide</button></form><a class="btn btn-outline" href="/app/devis/nouveau">+ Nouveau devis</a><a class="btn btn-outline" href="/app/clients">+ Nouveau client</a><a class="btn btn-outline" href="/app/outils">+ Outil de texte</a><a class="btn btn-ghost" href="#mes-services">Tous les outils ↓</a></div></div><div class="overview-orbit" aria-hidden="true"><span>${V.brandStar()}</span><i></i><i></i></div></section>
-  <section aria-labelledby="quick-guide-title">
-    <div class="overview-section-heading"><div><span class="section-index">DÉMARRAGE RAPIDE</span><h2 id="quick-guide-title">Que souhaitez-vous faire aujourd’hui&nbsp;?</h2></div><span class="muted">Accès directs : créez un site, un devis ou un client en un clic.</span></div>
-    <div class="quick-guide-grid">
-      <a class="quick-guide-card" href="/app/projets"><strong>Créer ou modifier mon site</strong><span>Éditeur visuel simple, aperçu plein écran ou guide en 12 étapes.</span></a>
-      <a class="quick-guide-card" href="/app/devis"><strong>Préparer un devis ou une facture</strong><span>Calcul automatique des montants et aperçu prêt à imprimer.</span></a>
-      <a class="quick-guide-card" href="/app/clients"><strong>Suivre mes clients & rendez-vous</strong><span>Fiches clients, rappels visuels et page publique de réservation.</span></a>
-      <a class="quick-guide-card" href="/app/outils"><strong>Rédiger un texte ou créer un visuel</strong><span>Modèles de textes prêts et Studio graphique avec export PNG.</span></a>
-    </div>
-  </section>
-  <div class="overview-section-heading"><div><span class="section-index">VOTRE ESPACE</span><h2>L’essentiel, en un regard.</h2></div><span class="muted">DONNÉES DE VOTRE COMPTE</span></div>
-  <div class="overview-stats">${statLinks.map(([key,label,url],i) => `<a class="overview-stat" href="${url}"><span class="overview-stat-top"><span>0${i+1} / ${L.esc(label)}</span><span aria-hidden="true">↗</span></span><strong>${stats[key]}</strong><span class="overview-stat-bottom">Voir ${L.esc(label.toLowerCase())}</span></a>`).join('')}</div>
-  <div class="overview-lower"><section class="card overview-followups"><span class="section-index">À SUIVRE</span><h2>Prochains suivis clients</h2><p class="muted">Dates en UTC. Rappels visibles ici uniquement : aucun message automatique.</p>${followups.map(c=>`<p><strong>${L.esc(c.name)}</strong> · ${L.esc(c.next_action)} · ${L.esc(c.followup_date)}${c.followup_date < today ? ' — en retard' : c.followup_date === today ? ' — aujourd’hui' : ''}</p>`).join('') || '<p>Aucun suivi planifié.</p>'}<a class="text-link" href="/app/clients">Organiser mes clients ↗</a></section>
-  <section class="card overview-actions" id="mes-services"><span class="section-index">VOS OUTILS</span><h2>Choisir un service</h2><div class="overview-action-links"><a href="/app/clients">Clients et prospects <span>↗</span></a><a href="/app/devis">Devis · brouillons <span>↗</span></a><a href="/app/factures">Factures · brouillons <span>↗</span></a><a href="/app/reservations">Réservations <span>↗</span></a><a href="/app/gestion-projets">Projets et tâches <span>↗</span></a><a href="/app/boutique">Catalogue interne <span>↗</span></a><a href="/app/outils">Outils de texte <span>↗</span></a><a href="/app/documents">Documents <span>↗</span></a><a href="/app/studio">Studio graphique <span>↗</span></a><a href="/configurateur">Création de site <span>↗</span></a></div></section></div>`);
-});
-app.get('/app/projets', requireAuth, (req, res) => {
-  const rows = db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC').all(req.user.id);
-  appPage(req, res, 'Mes projets', `<h1>Mes projets</h1>${req.query.ok ? msg('Demande de devis envoyée et projet enregistré.') : ''}
-  <div class="cta-row"><a class="btn btn-primary" href="/configurateur">+ Nouveau projet de site</a><form method="POST" action="/app/projets/rapide"><button class="btn btn-outline" type="submit">Créer un site rapidement (accès direct à l’éditeur)</button></form></div>
-  ${rows.map(p => `<div class="card"><h3>${L.esc(p.name)}</h3><p>${L.esc(p.sector)} · ${L.esc(p.site_type)} · Statut : ${L.esc(p.status)} · Estimation : ${L.money(Passport.estimateForProject(p, getPricing()).estimate.total)}</p><div class="cta-row">${p.status !== 'brouillon' && Payments.isConfigured() ? `<a class="btn" href="/app/projets/${p.id}/offre-test">Offre de paiement test</a>` : ''}${p.status === 'brouillon' ? `<a class="btn btn-ghost" href="/configurateur?projet=${p.id}&etape=${p.wizard_step}">Reprendre à l’étape ${p.wizard_step}</a>` : '<span class="muted">Demande transmise : contactez le support pour toute modification.</span>'}<a class="btn btn-ghost" href="/app/projets/${p.id}/passeport">Passeport de projet</a><a class="btn btn-primary" href="/app/projets/${p.id}/editeur">Éditeur</a><a class="btn btn-ghost" href="/app/projets/${p.id}/apercu">Aperçu plein écran</a>${p.status === 'brouillon' ? `<form method="POST" action="/app/projets/${p.id}/supprimer" onsubmit="return confirm('Supprimer ce projet ?')"><button class="btn btn-danger" type="submit">Supprimer</button></form>` : ''}</div></div>`).join('') || '<p>Aucun projet pour le moment.</p>'}`);
-});
+// ================= ESPACE CLIENT SPÉCIALISÉ CRÉATION DE SITES =================
+registerClientPortal(app, { requireAuth, appPage, msg, audit });
 app.post('/app/projets/rapide', requireAuth, (req, res) => {
   const name = I18n.getPrefs(req).lang === 'en' ? 'My Website' : 'Mon site vitrine';
   const info = db.prepare("INSERT INTO projects (user_id, name, sector, objective, site_type, status, wizard_step) VALUES (?, ?, 'Autre', 'Présenter mon entreprise', 'Site vitrine', 'brouillon', 1)").run(req.user.id, name);
   res.redirect(`/app/projets/${info.lastInsertRowid}/editeur`);
 });
 app.post('/app/projets/:id/supprimer', requireAuth, (req, res) => {
+  let assetFiles = [];
   db.exec('BEGIN IMMEDIATE');
   try {
     const owned = db.prepare('SELECT id, status FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
     if (!owned) { db.exec('ROLLBACK'); return res.status(404).send('Projet introuvable.'); }
     if (owned.status !== 'brouillon') { db.exec('ROLLBACK'); return res.status(409).send('Une demande transmise ne peut pas être supprimée ici. Contactez le support.'); }
+    assetFiles = db.prepare("SELECT file_path FROM project_assets WHERE project_id = ? AND file_path != ''").all(owned.id);
+    db.prepare('DELETE FROM project_quotes WHERE project_id = ?').run(owned.id);
+    db.prepare('DELETE FROM project_assets WHERE project_id = ?').run(owned.id);
+    db.prepare('DELETE FROM project_revisions WHERE project_id = ?').run(owned.id);
+    db.prepare('DELETE FROM project_versions WHERE project_id = ?').run(owned.id);
+    db.prepare('DELETE FROM project_messages WHERE project_id = ?').run(owned.id);
     db.prepare('DELETE FROM editor_history WHERE project_id = ?').run(owned.id);
     db.prepare('DELETE FROM editor_state WHERE project_id = ?').run(owned.id);
     db.prepare('DELETE FROM site_sections WHERE project_id = ?').run(owned.id);
     db.prepare('DELETE FROM projects WHERE id = ? AND user_id = ?').run(owned.id, req.user.id);
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }
+  for (const a of assetFiles) SafeUpload.removeUploadedFile(a.file_path);
   res.redirect('/app/projets');
 });
 // Le passeport est privé, établi à partir des réponses du client, sans fournisseur externe.
@@ -1561,6 +1395,11 @@ app.get('/app/parametres/export', requireAuth, (req, res) => {
   data.booking_hours = db.prepare('SELECT * FROM booking_hours WHERE user_id = ?').all(uid);
   data.editor_history = db.prepare('SELECT h.* FROM editor_history h JOIN projects p ON h.project_id = p.id WHERE p.user_id = ?').all(uid);
   data.site_sections = db.prepare('SELECT s.* FROM site_sections s JOIN projects p ON s.project_id = p.id WHERE p.user_id = ?').all(uid);
+  data.project_quotes = db.prepare('SELECT q.* FROM project_quotes q JOIN projects p ON q.project_id = p.id WHERE p.user_id = ?').all(uid);
+  data.project_assets = db.prepare('SELECT id,project_id,kind,page_target,title,content_text,original_name,mime_type,file_size,created_at FROM project_assets WHERE user_id = ?').all(uid);
+  data.project_revisions = db.prepare('SELECT r.* FROM project_revisions r JOIN projects p ON r.project_id = p.id WHERE p.user_id = ?').all(uid);
+  data.project_versions = db.prepare('SELECT v.* FROM project_versions v JOIN projects p ON v.project_id = p.id WHERE p.user_id = ?').all(uid);
+  data.project_messages = db.prepare('SELECT m.* FROM project_messages m JOIN projects p ON m.project_id = p.id WHERE p.user_id = ?').all(uid);
   data.ticket_messages = db.prepare('SELECT m.* FROM ticket_messages m JOIN support_tickets t ON m.ticket_id = t.id WHERE t.user_id = ?').all(uid);
   data.tasks = db.prepare('SELECT t.* FROM tasks t JOIN mgmt_projects p ON t.project_id = p.id WHERE p.user_id = ?').all(uid);
   res.set('Cache-Control', 'no-store');
@@ -1594,9 +1433,15 @@ app.post('/app/parametres/supprimer-compte', requireAuth, (req, res) => {
   const uid = req.user.id;
   if (typeof req.body.password !== 'string' || !L.verifyPassword(req.body.password, req.user.password_hash)) return res.status(403).send('Mot de passe incorrect.');
   if (req.user.role === 'admin' && db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n <= 1) return res.status(409).send('Le dernier administrateur ne peut pas supprimer son compte.');
+  const assetFiles = db.prepare("SELECT file_path FROM project_assets WHERE user_id = ? AND file_path != ''").all(uid);
   db.exec('BEGIN');
   try {
     db.prepare('DELETE FROM test_payment_events WHERE offer_id IN (SELECT id FROM test_payment_offers WHERE user_id=?)').run(uid);
+    db.prepare('DELETE FROM project_quotes WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?) OR user_id = ?').run(uid, uid);
+    db.prepare('DELETE FROM project_assets WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?) OR user_id = ?').run(uid, uid);
+    db.prepare('DELETE FROM project_revisions WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?) OR user_id = ?').run(uid, uid);
+    db.prepare('DELETE FROM project_versions WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
+    db.prepare('DELETE FROM project_messages WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
     db.prepare('DELETE FROM test_payment_sessions WHERE offer_id IN (SELECT id FROM test_payment_offers WHERE user_id=?)').run(uid);
     db.prepare('DELETE FROM test_payment_offers WHERE user_id = ?').run(uid);
     db.prepare('DELETE FROM audit_events WHERE user_id = ?').run(uid);
@@ -1615,43 +1460,14 @@ app.post('/app/parametres/supprimer-compte', requireAuth, (req, res) => {
     db.prepare('DELETE FROM users WHERE id = ?').run(uid);
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }
+  for (const a of assetFiles) SafeUpload.removeUploadedFile(a.file_path);
   res.setHeader('Set-Cookie', 'sid=; HttpOnly; Path=/; Max-Age=0');
   res.redirect('/');
 });
 
-// ================= ADMINISTRATION =================
-app.get('/admin', requireAdmin, (req, res) => {
-  const users = db.prepare('SELECT COUNT(*) c FROM users').get().c;
-  const paid = db.prepare("SELECT COALESCE(SUM(amount),0) s FROM purchases WHERE status = 'payé'").get().s;
-  const pending = db.prepare("SELECT COUNT(*) c FROM purchases WHERE status = 'en attente'").get().c;
-  const tickets = db.prepare("SELECT COUNT(*) c FROM support_tickets WHERE status = 'ouvert'").get().c;
-  appPage(req, res, 'Administration', `<h1>Administration</h1>
-  <div class="grid-4"><div class="card"><div class="price">${users}</div><p>Utilisateurs</p></div><div class="card"><div class="price">${L.money(paid)}</div><p>Revenus encaissés</p></div><div class="card"><div class="price">${pending}</div><p>Commandes en attente</p></div><div class="card"><div class="price">${tickets}</div><p>Tickets ouverts</p></div></div>
-  <div class="cta-row"><a class="btn btn-primary" href="/admin/projets">Demandes de sites</a><a class="btn btn-primary" href="/admin/utilisateurs">Utilisateurs</a><a class="btn btn-primary" href="/admin/commandes">Commandes</a><a class="btn btn-primary" href="/admin/tarifs">Tarifs</a><a class="btn btn-primary" href="/admin/finances">Finances</a><a class="btn btn-primary" href="/admin/partenaires">Partenaires</a><a class="btn btn-primary" href="/admin/support">Support</a><a class="btn btn-primary" href="/admin/parametres">Paramètres</a></div>`);
-});
-const PROJECT_STATUSES = ['devis demandé', 'à étudier', 'devis transmis', 'en cours', 'terminé', 'refusé'];
-app.get('/admin/projets', requireAdmin, (req, res) => {
-  let filters;
-  try { filters = W.parseFilters(req.query, { status: PROJECT_STATUSES }); }
-  catch { return res.status(400).send('Filtres invalides.'); }
-  const all = db.prepare("SELECT p.*, u.email, u.name AS client_name FROM projects p JOIN users u ON u.id = p.user_id WHERE p.status != 'brouillon' ORDER BY p.updated_at DESC, p.id DESC").all();
-  const qNorm = W.normalize(filters.q);
-  const found = all.filter(p => (!filters.status || p.status === filters.status) && (!qNorm || [p.name, p.client_name, p.email, p.sector].some(x => W.normalize(x).includes(qNorm))));
-  const result = W.paginate(found, filters.page, all.length);
-  const option = (value, label, selected) => `<option value="${L.esc(value)}" ${selected === value ? 'selected' : ''}>${L.esc(label)}</option>`;
-  const pageLink = n => '/admin/projets?' + new URLSearchParams({ q: filters.q, status: filters.status, page: String(n) }).toString();
-  const pagination = result.pages > 1 ? `<nav class="quote-pagination" aria-label="Pages de demandes">${result.page > 1 ? `<a class="btn" href="${L.esc(pageLink(result.page - 1))}">← Page précédente</a>` : ''}<span>Page ${result.page} / ${result.pages}</span>${result.page < result.pages ? `<a class="btn" href="${L.esc(pageLink(result.page + 1))}">Page suivante →</a>` : ''}</nav>` : '';
-  appPage(req, res, 'Demandes de sites', `<h1>Demandes de sites</h1><p>Demandes de devis : ce ne sont ni des factures ni des paiements. Aucun email automatique n’est envoyé.</p>
-  <form method="GET" action="/admin/projets" class="card quote-search"><div class="search-two"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Projet, client ou email"></label><label>Statut<select name="status">${option('', 'Tous', filters.status)}${PROJECT_STATUSES.map(x => option(x, x, filters.status)).join('')}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/admin/projets">Effacer les filtres</a></div><p role="status">${result.count} demande(s) sur ${result.total} · page ${result.page} / ${result.pages}</p></form>
-  ${result.rows.map(p => `<div class="card"><h2>${L.esc(p.name)}</h2><p>Client : ${L.esc(p.client_name)} · ${L.esc(p.email)}<br>Statut : ${L.esc(p.status)} · Estimation indicative : ${L.money(p.price)}</p><a class="btn btn-ghost" href="/admin/projets/${p.id}">Voir la demande</a></div>`).join('') || (result.total ? '<p>Aucune demande ne correspond à ces filtres.</p>' : '<p>Aucune demande.</p>')}${pagination}`);
-});
-app.get('/admin/projets/:id', requireAdmin, (req, res) => {
-  const p = db.prepare("SELECT p.*, u.email, u.name AS client_name FROM projects p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.status != 'brouillon'").get(req.params.id);
-  if (!p) return res.status(404).send('Demande introuvable.');
-  const testOffer = db.prepare('SELECT * FROM test_payment_offers WHERE project_id=?').get(p.id);
-  const fields = [['Client', `${p.client_name} · ${p.email}`], ['Activité', p.sector], ['Objectif', p.objective], ['Type', p.site_type], ['Pages', JSON.parse(p.pages).join(', ')], ['Identité', JSON.stringify(JSON.parse(p.identity), null, 2)], ['Style', p.template], ['Fonctionnalités', JSON.parse(p.features).join(', ')], ['Contenu', JSON.stringify(JSON.parse(p.content), null, 2)], ['SEO', JSON.stringify(JSON.parse(p.seo), null, 2)], ['Domaine', JSON.stringify(JSON.parse(p.domain), null, 2)]];
-  appPage(req, res, 'Détail de la demande', `<h1>${L.esc(p.name)}</h1><p>Estimation indicative : ${L.money(p.price)}. Aucun paiement n’a été demandé automatiquement.</p><dl>${fields.map(([k,v])=>`<dt><strong>${L.esc(k)}</strong></dt><dd><pre>${L.esc(v || '—')}</pre></dd>`).join('')}</dl><form class="card" method="POST" action="/admin/projets/${p.id}/statut"><label>Statut<select name="status">${PROJECT_STATUSES.map(status=>`<option ${p.status === status ? 'selected' : ''}>${L.esc(status)}</option>`).join('')}</select></label><button class="btn btn-primary">Enregistrer</button></form><h2>Paiement expérimental (test uniquement)</h2><p>Les montants sont fictifs, séparés de la comptabilité réelle. Aucune clé live n’est acceptée.</p>${testOffer ? `<p>${L.esc(testOffer.description)} · ${L.money(testOffer.amount_cents/100)} · ${L.esc(testOffer.status)}</p>` : Payments.isConfigured() ? `<form class="card" method="POST" action="/admin/projets/${p.id}/offre-test"><label>Périmètre de test<textarea name="description" maxlength="1000" required></textarea></label><label>Montant fictif en euros<input type="number" min="0.01" step="0.01" name="amount" required></label><button class="btn">Créer l’offre de test</button></form>` : '<p>Stripe test non configuré.</p>'}<p><a href="/admin/projets">Retour aux demandes</a></p>`);
-});
+// ================= ADMINISTRATION STUDIO WEB =================
+registerAdminStudio(app, { requireAdmin, appPage, msg, audit });
+
 app.post('/admin/projets/:id/offre-test', requireAdmin, (req,res) => {
   if (!Payments.isConfigured()) return res.status(503).send('Paiement test non configuré.');
   const project=db.prepare("SELECT * FROM projects WHERE id=? AND status!='brouillon'").get(req.params.id);
@@ -1662,13 +1478,6 @@ app.post('/admin/projets/:id/offre-test', requireAdmin, (req,res) => {
   if (!result.changes) return res.status(409).send('Une offre de test existe déjà pour ce projet.');
   audit(req.user.id, 'offre de paiement test créée');
   res.redirect('/admin/projets/'+project.id);
-});
-app.post('/admin/projets/:id/statut', requireAdmin, (req, res) => {
-  if (!PROJECT_STATUSES.includes(req.body.status)) return res.status(400).send('Statut invalide.');
-  const result = db.prepare("UPDATE projects SET status = ?, updated_at = datetime('now') WHERE id = ? AND status != 'brouillon'").run(req.body.status, req.params.id);
-  if (!result.changes) return res.status(404).send('Demande introuvable.');
-  audit(req.user.id, 'statut de demande modifié');
-  res.redirect('/admin/projets/' + req.params.id);
 });
 app.get('/admin/utilisateurs', requireAdmin, (req, res) => {
   let filters;
@@ -1733,15 +1542,11 @@ app.get('/admin/prix-juste', requireAdmin, (req, res) => {
   }
   appPage(req, res, 'Calculer un prix', `<h1>Construire un prix accessible et viable</h1><p class="lead">Saisissez vos propres coûts pour éclairer le choix d’un tarif. Aucune donnée de marché ni garantie de rentabilité n’est supposée.</p><form class="card" method="GET" action="/admin/prix-juste">${fields.map(([key,label])=>`<label>${L.esc(label)}<input name="${key}" type="number" min="0" ${key==='margin'?'max="99.99"':'max="999999.99"'} step="0.01" value="${L.esc(typeof req.query[key] === 'string' ? req.query[key] : '')}" required></label>`).join('')}<button class="btn btn-primary">Calculer mon repère</button></form>${result}<a class="btn" href="/admin/tarifs">Revenir aux tarifs administrables</a>`);
 });
-app.get('/admin/tarifs', requireAdmin, (req, res) => {
-  const p = getPricing();
-  appPage(req, res, 'Admin — Tarifs', `<h1>Tarifs administrables</h1><p>Ces montants sont indicatifs et modifient les nouvelles estimations, pas les demandes déjà envoyées. Vérifiez vos coûts avant de choisir un prix.</p><a class="btn" href="/admin/prix-juste">Calculer un repère de prix</a><form method="POST" action="/admin/tarifs" class="card">${Object.entries(p).map(([k, v]) => `<label>${L.esc(k)}<input name="${L.esc(k)}" value="${L.esc(v)}"></label>`).join('')}<button class="btn btn-primary" type="submit">Enregistrer les tarifs</button></form>`);
-});
 app.post('/admin/tarifs', requireAdmin, (req, res) => {
   const keys = Object.keys(getPricing());
   for (const k of keys) { const v = req.body[k]; if (typeof v !== 'string' || !v.trim() || !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 1000000 || (k.startsWith('commission_') && Number(v) > 100)) return res.status(400).send('Tarifs invalides : saisissez des valeurs de 0 à 1 000 000 (commissions de 0 à 100 %).'); }
   db.exec('BEGIN IMMEDIATE');
-  try { for (const k of keys) setPricing(k, req.body[k]); audit(req.user.id, 'tarifs modifiés'); db.exec('COMMIT'); }
+  try { for (const k of keys) setPricing(k, req.body[k]); Studio.syncPricingToCatalog(getPricing()); audit(req.user.id, 'tarifs modifiés'); db.exec('COMMIT'); }
   catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/admin/tarifs?ok=1');
 });
@@ -1851,10 +1656,10 @@ app.get('/admin/parametres', requireAdmin, (req, res) => {
   const smtp = Mail.isConfigured() ? 'configuré (à vérifier en conditions réelles)' : 'non configuré';
   const stripe = Payments.isConfigured() ? 'mode test configuré (aucun encaissement réel)' : 'non configuré';
   const demo = process.env.DEMO_EPHEMERAL === 'true' ? 'actif (base éphémère)' : 'inactif';
-  appPage(req, res, 'Admin — Paramètres', `<h1>Intégrations et état système</h1><p>Paiement réel, fournisseur IA et publication de sites non intégrés. Aucun secret ne doit être saisi dans l’interface.</p>
+  appPage(req, res, 'Admin — Intégrations', `<h1>Intégrations &amp; état système</h1><p>Le site est recentré sur la création de sites internet sur mesure. Les anciennes tables secondaires sont conservées en base mais masquées de l’interface publique et client.</p>
   <div class="card"><ul><li><strong>Messagerie SMTP (réinitialisation) :</strong> ${smtp}</li><li><strong>Stripe (tests uniquement) :</strong> ${stripe}</li><li><strong>Mode invité démo :</strong> ${demo}</li><li><strong>Environnement Node :</strong> ${L.esc(process.env.NODE_ENV || 'development')}</li></ul></div>
-  <a class="btn btn-ghost" href="/admin/tarifs">Modifier les tarifs indicatifs</a>`);
+  <div class="cta-row"><a class="btn btn-primary" href="/admin/tarifs">Tarifs &amp; options</a><a class="btn btn-outline" href="/admin/contenus">Contenus &amp; FAQ</a></div>`, { active: 'admin' });
 });
 
 app.use((req, res) => res.status(404).send('Page introuvable. <a href="/">Retour à l’accueil</a>'));
-app.listen(PORT, '0.0.0.0', () => console.log(`PlateformePro en écoute sur le port ${PORT}`));
+app.listen(PORT, '0.0.0.0', () => console.log(`AtelierWeb en écoute sur le port ${PORT}`));

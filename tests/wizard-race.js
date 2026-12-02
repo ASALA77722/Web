@@ -25,22 +25,22 @@ const assert = require('node:assert/strict');
     assert.equal((await post(0,'/connexion',{email:'race@example.fr',password:'password123'})).location,'/app');
     const db=new DatabaseSync(dbPath,{readOnly:true});
     async function draft() {
-      const r=await post(0,'/configurateur?etape=1',{sector:'Restaurant'});
+      const r=await post(0,'/configurateur?etape=1',{site_type:'Site professionnel'});
       const id=new URL(r.location,'http://x').searchParams.get('projet');
-      for(const [step,data] of [[2,{objective:'Présenter mon entreprise'}],[3,{site_type:'Site professionnel'}],[6,{template:'moderne'}]]) assert.equal((await post(0,`/configurateur?projet=${id}&etape=${step}`,data)).status,302);
+      for(const [step,data] of [[2,{name:'Site concurrence',sector:'Restaurant',objective:'Présenter mon entreprise',contact_name:'Race Test',contact_email:'race@example.fr'}],[3,{template:'moderne'}]]) assert.equal((await post(0,`/configurateur?projet=${id}&etape=${step}`,data)).status,302);
       return id;
     }
     for(let i=0;i<8;i++) {
       const id=await draft();
-      const [sent,edited]=await Promise.all([post(0,`/configurateur?projet=${id}&etape=12`,{name:'Demande'}),post(1,`/configurateur?projet=${id}&etape=1`,{sector:'Artisan'})]);
+      const [sent,edited]=await Promise.all([post(0,`/configurateur?projet=${id}&etape=7`,{name:'Demande'}),post(1,`/configurateur?projet=${id}&etape=2`,{name:'Site concurrence',sector:'Artisan',objective:'Présenter mon entreprise',contact_name:'Race Test',contact_email:'race@example.fr'})]);
       assert.equal(sent.status,302); assert.ok([302,409].includes(edited.status));
       const row=db.prepare('SELECT sector,status,price_snapshot FROM projects WHERE id=?').get(id);
       assert.equal(row.status,'devis demandé'); assert.equal(row.sector,edited.status===302?'Artisan':'Restaurant'); assert.ok(JSON.parse(row.price_snapshot).total>0);
-      assert.equal((await post(1,`/configurateur?projet=${id}&etape=1`,{sector:'Boutique'})).status,409);
+      assert.equal((await post(1,`/configurateur?projet=${id}&etape=1`,{site_type:'Site vitrine'})).status,409);
     }
     for(let i=0;i<8;i++) {
       const id=await draft();
-      const [sent,deleted]=await Promise.all([post(0,`/configurateur?projet=${id}&etape=12`,{name:'Demande'}),post(1,`/app/projets/${id}/supprimer`,{})]);
+      const [sent,deleted]=await Promise.all([post(0,`/configurateur?projet=${id}&etape=7`,{name:'Demande'}),post(1,`/app/projets/${id}/supprimer`,{})]);
       const row=db.prepare('SELECT status FROM projects WHERE id=?').get(id);
       if(sent.status===302) { assert.equal(deleted.status,409); assert.equal(row.status,'devis demandé'); }
       else { assert.equal(sent.status,404); assert.equal(deleted.status,302); assert.equal(row,undefined); }

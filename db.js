@@ -280,6 +280,147 @@ for (const column of ['next_action', 'followup_date']) {
 const projectColumns = new Set(db.prepare('PRAGMA table_info(projects)').all().map(c => c.name));
 if (!projectColumns.has('price_snapshot')) db.exec("ALTER TABLE projects ADD COLUMN price_snapshot TEXT NOT NULL DEFAULT ''");
 if (!projectColumns.has('wizard_step')) db.exec('ALTER TABLE projects ADD COLUMN wizard_step INTEGER NOT NULL DEFAULT 1');
+for (const [column, definition] of Object.entries({
+  workflow_stage: "TEXT NOT NULL DEFAULT 'Demande reçue'",
+  contact_json: "TEXT NOT NULL DEFAULT '{}'",
+  design_json: "TEXT NOT NULL DEFAULT '{}'",
+  services_json: "TEXT NOT NULL DEFAULT '[]'",
+  estimated_delay: "TEXT NOT NULL DEFAULT ''",
+  creator_notes: "TEXT NOT NULL DEFAULT ''",
+  preview_note: "TEXT NOT NULL DEFAULT ''"
+})) {
+  if (!projectColumns.has(column)) db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${definition}`);
+}
+
+// Catalogue administrable création de sites, portfolio démo, devis/versions/contenus/messages projet.
+db.exec(`CREATE TABLE IF NOT EXISTS site_packages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  tagline TEXT NOT NULL DEFAULT '',
+  price_label TEXT NOT NULL DEFAULT '',
+  base_price REAL NOT NULL DEFAULT 0,
+  is_quote_only INTEGER NOT NULL DEFAULT 0,
+  included_pages INTEGER NOT NULL DEFAULT 1,
+  delay_label TEXT NOT NULL DEFAULT '5 à 10 jours ouvrés',
+  highlights_json TEXT NOT NULL DEFAULT '[]',
+  description TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  ord INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS site_options (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opt_key TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'feature',
+  description TEXT NOT NULL DEFAULT '',
+  price REAL NOT NULL DEFAULT 0,
+  delay_days INTEGER NOT NULL DEFAULT 1,
+  compatible_types TEXT NOT NULL DEFAULT '[]',
+  external_note TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  ord INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS site_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  tagline TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  bg_hex TEXT NOT NULL DEFAULT '#09090b',
+  surface_hex TEXT NOT NULL DEFAULT '#141419',
+  ink_hex TEXT NOT NULL DEFAULT '#f8fafc',
+  accent_hex TEXT NOT NULL DEFAULT '#e4e4e7',
+  font_style TEXT NOT NULL DEFAULT 'Moderne géométrique',
+  layout_style TEXT NOT NULL DEFAULT 'Structurée',
+  button_style TEXT NOT NULL DEFAULT 'Arrondis subtils',
+  active INTEGER NOT NULL DEFAULT 1,
+  ord INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS portfolio_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  sector TEXT NOT NULL DEFAULT '',
+  style_name TEXT NOT NULL DEFAULT '',
+  template_slug TEXT NOT NULL DEFAULT 'minimal',
+  site_type TEXT NOT NULL DEFAULT 'Site vitrine',
+  summary TEXT NOT NULL DEFAULT '',
+  features_json TEXT NOT NULL DEFAULT '[]',
+  pages_json TEXT NOT NULL DEFAULT '[]',
+  demo_headline TEXT NOT NULL DEFAULT '',
+  demo_subheadline TEXT NOT NULL DEFAULT '',
+  demo_cta TEXT NOT NULL DEFAULT 'Prendre contact',
+  demo_blocks_json TEXT NOT NULL DEFAULT '[]',
+  bg_hex TEXT NOT NULL DEFAULT '#09090b',
+  accent_hex TEXT NOT NULL DEFAULT '#d4d4d8',
+  is_featured INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1,
+  ord INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS project_quotes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  title TEXT NOT NULL DEFAULT 'Proposition de devis',
+  reference TEXT NOT NULL DEFAULT '',
+  items_json TEXT NOT NULL DEFAULT '[]',
+  total REAL NOT NULL DEFAULT 0,
+  delay_label TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'envoyé',
+  client_comment TEXT NOT NULL DEFAULT '',
+  responded_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS project_quotes_project ON project_quotes(project_id, id);
+CREATE TABLE IF NOT EXISTS project_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'texte',
+  title TEXT NOT NULL DEFAULT '',
+  page_target TEXT NOT NULL DEFAULT '',
+  content_text TEXT NOT NULL DEFAULT '',
+  file_path TEXT NOT NULL DEFAULT '',
+  original_name TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL DEFAULT '',
+  file_size INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS project_assets_project ON project_assets(project_id, id);
+CREATE TABLE IF NOT EXISTS project_revisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  page_target TEXT NOT NULL DEFAULT '',
+  request_text TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'normale',
+  status TEXT NOT NULL DEFAULT 'en attente',
+  admin_reply TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS project_revisions_project ON project_revisions(project_id, id);
+CREATE TABLE IF NOT EXISTS project_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  version_label TEXT NOT NULL DEFAULT 'v1.0',
+  title TEXT NOT NULL DEFAULT 'Aperçu de présentation',
+  notes TEXT NOT NULL DEFAULT '',
+  preview_url TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS project_versions_project ON project_versions(project_id, id);
+CREATE TABLE IF NOT EXISTS project_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  sender_role TEXT NOT NULL DEFAULT 'client',
+  sender_name TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS project_messages_project ON project_messages(project_id, id);`);
 
 // Ajouts de l'éditeur : migration additive pour les sections existantes.
 const sectionColumns = new Set(db.prepare('PRAGMA table_info(site_sections)').all().map(c => c.name));
@@ -329,8 +470,10 @@ db.exec('COMMIT');
 
 // Tarifs par défaut (administrables depuis /admin/tarifs)
 const DEFAULT_PRICING = {
-  site_essentiel: '349', site_pro: '690', site_premium: '1190', site_ecommerce: '1490',
+  site_essentiel: '499', site_pro: '899', site_premium: '1499', site_ecommerce: '1499',
   page_supplementaire: '59', redaction_page: '39', refonte: '149',
+  service_domaine_accompagnement: '29', service_hebergement_installation: '49',
+  service_logo_simple: '149', service_seo_base: '149', service_stats: '49',
   plan_starter: '9.90', plan_pro: '19.90', plan_business: '39.90',
   credits_100: '4.90', credits_300: '11.90', credits_1000: '29.90',
   maint_essentielle: '19', maint_pro: '39', maint_premium: '79',
@@ -371,4 +514,4 @@ if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
   }
 }
 
-module.exports = { db, getPricing, setPricing, getSetting, setSetting };
+module.exports = { db, runWithBusyRetry, getPricing, setPricing, getSetting, setSetting };

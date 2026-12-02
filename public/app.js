@@ -74,42 +74,44 @@ const wizardForm = document.getElementById('wizardForm');
 if (estimatePanel && wizardForm) {
   const total = document.getElementById('estimateTotal');
   const count = document.getElementById('estimateCount');
+  const delayEl = document.getElementById('estimateDelay');
   const items = document.getElementById('estimateItems');
   const status = document.getElementById('estimateStatus');
   let sequence = 0, timer;
   async function updateEstimate() {
     const requestId = ++sequence;
     const data = new URLSearchParams();
-    data.set('project', estimatePanel.dataset.project);
+    data.set('project', estimatePanel.dataset.project || 'draft');
     data.set('step', estimatePanel.dataset.step);
     const step = Number(estimatePanel.dataset.step);
     const form = new FormData(wizardForm);
-    if (step === 3 && form.has('site_type')) data.set('site_type', form.get('site_type'));
+    if (step === 1 && form.has('site_type')) data.set('site_type', form.get('site_type'));
     if (step === 4) { form.getAll('pages').forEach(v => data.append('pages', v)); data.set('custom_page', form.get('custom_page') || ''); }
-    if (step === 7) form.getAll('features').forEach(v => data.append('features', v));
+    if (step === 5) form.getAll('features').forEach(v => data.append('features', v));
+    if (step === 6) form.getAll('services').forEach(v => data.append('services', v));
     status.textContent = 'Actualisation de l’estimation…';
     try {
       const response = await fetch('/configurateur/estimation', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:data});
       if (!response.ok) throw new Error('Estimation indisponible');
       const result = await response.json();
       if (requestId !== sequence) return;
-      const nextTotal = result.ready ? result.total : 'Choisissez un type de site';
+      const nextTotal = result.ready ? (result.quoteOnly ? `${result.total} (base sur devis)` : result.total) : 'Choisissez un type de site';
       if (total.textContent !== nextTotal && document.documentElement.dataset.motion !== 'off' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         total.classList.remove('estimate-updated'); void total.offsetWidth; total.classList.add('estimate-updated');
         const token = estimatePanel.querySelector('.budget-token');
         if (token) { token.classList.remove('coin-burst'); void token.offsetWidth; token.classList.add('coin-burst'); }
-
       }
       total.textContent = nextTotal;
-      count.textContent = result.ready ? `${result.count} fonctionnalité(s) sélectionnée(s)` : 'Aucune estimation pour le moment';
+      if (delayEl && result.delayLabel) delayEl.textContent = result.ready ? `Délai estimatif : ${result.delayLabel}` : 'Délai estimatif : précisé dès l’étape 1';
+      count.textContent = result.ready ? `${result.count} option(s) / service(s) sélectionné(s)` : 'Aucune estimation pour le moment';
       items.replaceChildren(...(result.ready ? result.items : ['Sélectionnez un type de site.']).map(text => { const li=document.createElement('li'); li.textContent=text; return li; }));
       let pricesChanged = false;
       if (result.ready) {
-        document.querySelectorAll('[data-feature-price]').forEach(el => { const next=result.featurePrices[el.dataset.featurePrice]; if (next && el.textContent !== next) { el.textContent=next; pricesChanged=true; } });
-        document.querySelectorAll('[data-type-price]').forEach(el => { const next=result.typePrices[el.dataset.typePrice]; if (next && el.textContent !== next) { el.textContent=next; pricesChanged=true; } });
-        document.querySelectorAll('[data-page-price]').forEach(el => { if(el.textContent !== result.pagePrice) { el.textContent=result.pagePrice; pricesChanged=true; } });
+        document.querySelectorAll('[data-feature-price]').forEach(el => { const next=result.featurePrices?.[el.dataset.featurePrice]; if (next && el.textContent !== next) { el.textContent=next; pricesChanged=true; } });
+        document.querySelectorAll('[data-type-price]').forEach(el => { const next=result.typePrices?.[el.dataset.typePrice]; if (next && el.textContent !== next) { el.textContent=next; pricesChanged=true; } });
+        document.querySelectorAll('[data-page-price]').forEach(el => { if(result.pagePrice && el.textContent !== result.pagePrice) { el.textContent=result.pagePrice; pricesChanged=true; } });
       }
-      status.textContent = pricesChanged ? 'Tarifs actualisés : vérifiez les montants avant de continuer.' : 'Aperçu aux tarifs actuels · enregistrez avec Continuer.';
+      status.textContent = pricesChanged ? 'Tarifs actualisés : vérifiez les montants avant de continuer.' : 'Calcul indicatif actualisé · cliquez Continuer pour enregistrer.';
     } catch {
       if (requestId === sequence) status.textContent = 'Estimation non actualisée. Vérifiez vos choix ou réessayez.';
     }
@@ -117,7 +119,7 @@ if (estimatePanel && wizardForm) {
   estimatePanel.querySelector('.budget-token')?.addEventListener('animationend', event => {
     if (event.animationName === 'coin-burst') event.currentTarget.classList.remove('coin-burst');
   });
-  if ([3,4,7].includes(Number(estimatePanel.dataset.step))) {
+  if ([1,4,5,6].includes(Number(estimatePanel.dataset.step))) {
     wizardForm.addEventListener('input', () => { ++sequence; clearTimeout(timer); timer=setTimeout(updateEstimate, 180); });
     wizardForm.addEventListener('change', () => { ++sequence; clearTimeout(timer); timer=setTimeout(updateEstimate, 80); });
   }

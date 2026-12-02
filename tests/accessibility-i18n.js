@@ -121,14 +121,14 @@ const I18n = require('../i18n');
   try {
     const c1 = makeClient();
 
-    // Accueil FR par défaut : thème futuriste sombre par défaut, aucun cookie posé, accueil compact avec choix directs
+    // Accueil FR par défaut : thème futuriste sombre par défaut, aucun cookie posé, vitrine styles + configurateur 7 étapes
     const homeFr = await c1.get('/');
     assert.equal(homeFr.status, 200);
     assert.equal(homeFr.setCookies.length, 0);
-    assert.ok(homeFr.text.includes('<html lang="fr" class="dark">'));
+    assert.ok(homeFr.text.includes('<html lang="fr" class="dark"'));
     assert.ok(homeFr.text.includes('/luxury.css'));
-    assert.ok(homeFr.text.includes('Que voulez-vous faire ?'));
-    assert.ok(homeFr.text.includes('services-list-compact'));
+    assert.ok(homeFr.text.includes('id="stylesShowcase"'));
+    assert.ok(homeFr.text.includes('Créer mon site'));
     assert.ok(homeFr.text.includes('id="themeBtn"') && homeFr.text.includes('id="textSizeBtn"') && homeFr.text.includes('id="motionBtn"'));
 
     // Route /preferences : sécurité anti-redirection externe sur Referer
@@ -151,8 +151,8 @@ const I18n = require('../i18n');
     // Pages publiques en anglais + light + large + motion off
     const featEn = await c1.get('/fonctionnalites');
     assert.equal(featEn.status, 200);
-    assert.ok(featEn.text.includes('<html lang="en" class="light large-text" data-motion="off">'));
-    assert.ok(featEn.text.includes('<title>Features — Plateforme Pro</title>'));
+    assert.ok(featEn.text.includes('<html lang="en" class="light large-text" data-motion="off"'));
+    assert.ok(featEn.text.includes('<title>Features — AtelierWeb Pro</title>'));
 
     const solEn = await c1.get('/solutions');
     assert.equal(solEn.status, 200);
@@ -168,8 +168,8 @@ const I18n = require('../i18n');
 
     const appEn = await c1.get('/app');
     assert.equal(appEn.status, 200);
-    assert.ok(appEn.text.includes('QUICK START'));
-    assert.ok(appEn.text.includes('What would you like to do today'));
+    assert.ok(appEn.text.includes('CLIENT PORTAL'));
+    assert.ok(appEn.text.includes('Start your first website'));
 
     // Génération de texte : EN lorsque cookie lang=en, FR lorsque cookie lang=fr
     const genEn = await c1.post('/app/outils/generer', { type: 'seo', sujet: 'Hello Studio', benefice: 'World' });
