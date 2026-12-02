@@ -74,10 +74,10 @@ function appMotion(path) {
 function layout({ title, desc, body, user, pricing, active = '', prefs = {} }) {
   const demo = process.env.DEMO_EPHEMERAL === 'true';
   const lang = prefs.lang === 'en' ? 'en' : 'fr';
-  const theme = prefs.theme === 'dark' ? 'dark' : 'light';
+  const theme = prefs.theme === 'light' ? 'light' : 'dark';
   const reading = prefs.reading === 'large' ? 'large' : 'normal';
   const motion = prefs.motion === 'off' ? 'off' : 'on';
-  const htmlClasses = [theme === 'dark' ? 'dark' : '', reading === 'large' ? 'large-text' : ''].filter(Boolean).join(' ');
+  const htmlClasses = [theme === 'light' ? 'light' : 'dark', reading === 'large' ? 'large-text' : ''].filter(Boolean).join(' ');
   const nav = demo && user?.is_guest
     ? `<a class="btn btn-primary" href="/app">Mon espace invité</a>`
     : user
@@ -96,7 +96,7 @@ function layout({ title, desc, body, user, pricing, active = '', prefs = {} }) {
 <link rel="stylesheet" href="/finish.css">
 <link rel="stylesheet" href="/ambient.css">
 <link rel="stylesheet" href="/luxury.css">
-<script>try{if(document.cookie.indexOf('theme=')===-1&&localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark');if(document.cookie.indexOf('read=')===-1&&localStorage.getItem('reading')==='large')document.documentElement.classList.add('large-text');if(document.cookie.indexOf('motion=')===-1&&localStorage.getItem('motion')==='off')document.documentElement.dataset.motion='off'}catch(e){}</script>
+<script>try{if(document.cookie.indexOf('theme=')===-1&&localStorage.getItem('theme')==='light'){document.documentElement.classList.remove('dark');document.documentElement.classList.add('light');}if(document.cookie.indexOf('read=')===-1&&localStorage.getItem('reading')==='large')document.documentElement.classList.add('large-text');if(document.cookie.indexOf('motion=')===-1&&localStorage.getItem('motion')==='off')document.documentElement.dataset.motion='off'}catch(e){}</script>
 </head><body>
 <div class="ambient-background" aria-hidden="true"><span class="ambient-grid"></span><span class="ambient-glow ambient-glow-a"></span><span class="ambient-glow ambient-glow-b"></span><span class="ambient-arc ambient-arc-a"></span><span class="ambient-arc ambient-arc-b"></span><span class="ambient-spark ambient-spark-a"></span><span class="ambient-spark ambient-spark-b"></span><span class="ambient-spark ambient-spark-c"></span><span class="starfield starfield-base"></span><span class="starfield starfield-twinkle"></span><span class="shooting-star shooting-star-a"></span><span class="shooting-star shooting-star-b"></span><span class="shooting-star shooting-star-c"></span><span class="shooting-star shooting-star-d"></span></div>
 <a class="skip-link" href="#main-content">Aller au contenu</a>
@@ -133,59 +133,42 @@ ${nav}
 
 function homePage(pricing) {
   return `
-<section class="home-hero" data-motion-scene><div class="wrap hero-layout">
-  <div class="hero-copy"><div class="eyebrow"><span class="status-dot"></span> L’ESPACE DE VOTRE ACTIVITÉ <span class="eyebrow-divider"></span> PLATEFORME PRO</div>
-    <h1>Les grandes idées méritent <em>un espace.</em></h1>
-    <p class="hero-intro">Clients, devis, réservations, projets et création de site. Choisissez les outils adaptés à votre activité.</p>
-    <div class="cta-row"><a class="btn btn-primary btn-lg" href="/app">Découvrir la plateforme <span aria-hidden="true">↗</span></a><a class="btn btn-outline btn-lg" href="#services">Choisir un service <span aria-hidden="true">↓</span></a></div>
-    <div class="hero-footnote"><span class="tiny-orbit">${brandStar()}</span><span>UN POINT DE DÉPART, DES POSSIBILITÉS À EXPLORER</span></div>
+<section class="home-hero home-hero-compact" data-motion-scene><div class="wrap hero-layout hero-layout-compact">
+  <div class="hero-copy"><div class="eyebrow"><span class="status-dot"></span> COCKPIT PRO • TOUT-EN-UN</div>
+    <h1>Votre activité, <em>en un clic.</em></h1>
+    <p class="hero-intro">Choisissez un sujet ci-dessous pour démarrer immédiatement — sans chercher.</p>
+    <div class="cta-row"><a class="btn btn-primary btn-lg" href="/app">Démarrer gratuitement <span aria-hidden="true">↗</span></a><a class="btn btn-outline btn-lg" href="/configurateur">Créer mon site <span aria-hidden="true">→</span></a></div>
   </div>
-  <div class="hero-visual" data-motion-scene aria-label="Illustration de l’espace de travail"><div class="visual-glow"></div>${coin('hero-coin-one')}${coin('hero-coin-two')}${coin('hero-coin-three')}${coin('hero-coin-four')}<span class="hero-gear" aria-hidden="true">${motionIcon('gear')}</span><div class="hero-motion-orbit" aria-hidden="true"></div><span class="hero-object hero-object-site" aria-hidden="true">${motionIcon('browser')}<small>SITE</small></span><span class="hero-object hero-object-client" aria-hidden="true">${motionIcon('users')}<small>CLIENTS</small></span><span class="hero-object hero-object-task" aria-hidden="true">${motionIcon('checklist')}<small>PROJETS</small></span><div class="visual-topline"><span>VOTRE ESPACE DE TRAVAIL</span><span>01 / 04</span></div>
-    <div class="workspace-illustration"><div class="workspace-top"><span class="workspace-mark">${brandStar()}</span><span>VOTRE ESPACE</span><span class="workspace-dots">•••</span></div><div class="workspace-inner"><div class="workspace-side"><i></i><i></i><i></i><i></i></div><div class="workspace-main"><small>VUE D’ENSEMBLE</small><strong>Bonjour, créateur.</strong><p>Votre activité prend forme.</p><div class="workspace-stats"><span><small>PROJETS DE SITE</small><b>01</b></span><span><small>CLIENTS</small><b>03</b></span></div><div class="workspace-project"><span class="project-icon">◈</span><span><b>Mon projet de site</b><small>En préparation</small></span><span>↗</span></div></div></div></div>
-    <div class="visual-caption"><span>UN SEUL ESPACE. TOUTE VOTRE VISION.</span><span>APERÇU ILLUSTRATIF ↗</span></div>
+  <div class="hero-visual hero-visual-compact" data-motion-scene aria-label="Illustration de l’espace de travail"><div class="visual-glow"></div>${coin('hero-coin-one')}${coin('hero-coin-two')}${coin('hero-coin-three')}${coin('hero-coin-four')}${coin('hero-coin-five')}<div class="hero-motion-orbit" aria-hidden="true"></div><div class="workspace-illustration"><div class="workspace-top"><span class="workspace-mark">${brandStar()}</span><span>COCKPIT ACTIF</span><span class="workspace-dots">•••</span></div><div class="workspace-inner"><div class="workspace-main"><small>VUE D’ENSEMBLE</small><strong>Bonjour, créateur.</strong><div class="workspace-stats"><span><small>PROJETS DE SITE</small><b>01</b></span><span><small>CLIENTS</small><b>03</b></span></div><div class="workspace-project"><span class="project-icon">◈</span><span><b>Mon projet de site</b><small>En préparation</small></span><span>↗</span></div></div></div></div>
   </div>
-</div><div class="wrap hero-bottom"><span>CONÇU POUR LES IDÉES QUI AVANCENT</span><span class="hero-chapters" aria-hidden="true"><span>01 &nbsp; CRÉER</span><span>02 &nbsp; ORGANISER</span><span>03 &nbsp; ÉVOLUER</span></span><a href="#decouvrir">FAIRE DÉFILER <span aria-hidden="true">↓</span></a></div></section>
-<section class="home-intro wrap" id="decouvrir"><div class="section-index">01 / L’ESSENTIEL</div><div><h2>Moins de dispersion. <em>Plus de possibilités.</em></h2><p>Un espace pour donner forme à vos idées et garder l’essentiel à portée de main.</p></div><span class="intro-symbol" aria-hidden="true">${brandStar()}</span></section>
-<section class="trust-band wrap" aria-labelledby="trust-title">
-  <div class="trust-head"><span class="section-index">PENSÉ POUR LE CONFORT DE LECTURE</span><h2 id="trust-title">Simple, lisible et rassurant à tout âge.</h2><p>Nous avons soigné chaque contraste, agrandi les textes par défaut et supprimé le jargon inutile afin que chacun puisse travailler sereinement, en français comme en anglais.</p></div>
-  <div class="trust-grid">
-    <article class="trust-card"><h3>Lecture confortable A+</h3><p>Polices généreuses, boutons larges et passage instantané en mode Jour clair ou Texte agrandi.</p></article>
-    <article class="trust-card"><h3>Un parcours guidé pas à pas</h3><p>Chaque rubrique vous explique clairement où vous êtes et comment revenir en arrière.</p></article>
-    <article class="trust-card"><h3>Maîtrise totale de vos données</h3><p>Exportez toutes vos informations en un clic ou supprimez votre compte quand vous le souhaitez.</p></article>
+</div>
+<div class="wrap hero-quick-topics" id="services">
+  <div class="hero-topics-head"><h2>Que voulez-vous faire ?</h2><span>Appuyez directement sur un sujet :</span></div>
+  <div class="services-list services-list-compact">
+    <a class="service-link" href="/configurateur"><span class="service-icon" aria-hidden="true">${motionIcon('browser')}</span><span><strong>Création de site</strong><small>Configurer ou éditer</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/clients"><span class="service-icon" aria-hidden="true">${motionIcon('users')}</span><span><strong>Clients et prospects</strong><small>Fiches et suivi</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/devis"><span class="service-icon" aria-hidden="true">${motionIcon('document')}</span><span><strong>Devis</strong><small>Brouillons rapides</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/factures"><span class="service-icon" aria-hidden="true">${motionIcon('credit')}</span><span><strong>Factures</strong><small>Brouillons non conformes</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/reservations"><span class="service-icon" aria-hidden="true">${motionIcon('calendar')}</span><span><strong>Réservations</strong><small>Créneaux en ligne</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/gestion-projets"><span class="service-icon" aria-hidden="true">${motionIcon('checklist')}</span><span><strong>Projets et tâches</strong><small>Suivi d’avancement</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/outils"><span class="service-icon" aria-hidden="true">${motionIcon('pencil')}</span><span><strong>Outils de texte</strong><small>Textes locaux prêts</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/studio"><span class="service-icon" aria-hidden="true">${motionIcon('palette')}</span><span><strong>Studio graphique</strong><small>Visuels export PNG</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/boutique"><span class="service-icon" aria-hidden="true">${motionIcon('bag')}</span><span><strong>Catalogue interne</strong><small>Catalogue sans vente en ligne</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
+    <a class="service-link" href="/app/documents"><span class="service-icon" aria-hidden="true">${motionIcon('pages')}</span><span><strong>Documents</strong><small>Notes et modèles</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
   </div>
+</div>
 </section>
-<section class="luxury-showcase wrap" aria-labelledby="steps-title">
-  <div class="showcase-grid">
-    <figure class="showcase-photo"><img src="/luxe-atelier.jpg" alt="Atelier calme avec tablette de présentation lumineuse" decoding="async"><figcaption>Un environnement serein pour préparer vos projets et documents sans distraction.</figcaption></figure>
-    <div><span class="section-index">COMMENT COMMENCER</span><h2 id="steps-title">Trois étapes simples pour démarrer sereinement.</h2>
-      <ol class="steps-list-calm">
-        <li><strong>1. Choisissez un outil ou configurez votre site</strong><span>Commencez par un client, un devis ou les 12 étapes simples de votre projet web.</span></li>
-        <li><strong>2. Préparez et vérifiez à votre rythme</strong><span>Enregistrez vos brouillons, prévisualisez votre site directement à l’écran et gardez tout sous la main.</span></li>
-        <li><strong>3. Partagez et exportez quand vous êtes prêt</strong><span>Envoyez un lien de réservation ou de proposition, ou exportez vos documents et données à tout moment.</span></li>
-      </ol>
-    </div>
+<section class="wrap home-compact-bar" aria-label="Points clés">
+  <div class="compact-pillars">
+    <span>✔ Simple dès la 1ère page</span>
+    <span>✔ Mode Jour / Nuit, Texte A+, FR / EN</span>
+    <span>✔ Export JSON &amp; HTML à tout moment</span>
   </div>
-</section>
-<section class="services-directory wrap" id="services" aria-labelledby="services-title">
-  <div class="services-heading"><div><span class="section-index">VOS BESOINS / VOS OUTILS</span><h2 id="services-title">Par quoi voulez-vous <em>commencer ?</em></h2></div><p>Choisissez librement : chaque service ouvre l’outil correspondant. Les fonctions encore incomplètes sont indiquées.</p></div>
-  <div class="services-list">
-    <a class="service-link" href="/app/clients"><span class="service-icon" aria-hidden="true">${motionIcon('users')}</span><span><strong>Clients et prospects</strong><small>Contacts, notes et suivi manuel</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/app/devis"><span class="service-icon" aria-hidden="true">${motionIcon('document')}</span><span><strong>Devis</strong><small>Brouillons à vérifier avant émission</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/app/factures"><span class="service-icon" aria-hidden="true">${motionIcon('credit')}</span><span><strong>Factures</strong><small>Brouillons non conformes à vérifier</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/app/reservations"><span class="service-icon" aria-hidden="true">${motionIcon('calendar')}</span><span><strong>Réservations</strong><small>Demandes et disponibilités en UTC, sans paiement</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/app/gestion-projets"><span class="service-icon" aria-hidden="true">${motionIcon('checklist')}</span><span><strong>Projets et tâches</strong><small>Suivi de vos actions et échéances</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/app/boutique"><span class="service-icon" aria-hidden="true">${motionIcon('bag')}</span><span><strong>Catalogue de produits</strong><small>Catalogue interne, sans vente en ligne</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/app/outils"><span class="service-icon" aria-hidden="true">${motionIcon('pencil')}</span><span><strong>Outils de texte</strong><small>Modèles locaux, sans IA externe</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/app/documents"><span class="service-icon" aria-hidden="true">${motionIcon('pages')}</span><span><strong>Documents</strong><small>Notes et documents texte dans votre espace</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/app/studio"><span class="service-icon" aria-hidden="true">${motionIcon('palette')}</span><span><strong>Studio graphique</strong><small>Outils de création disponibles dans l’espace</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-    <a class="service-link" href="/configurateur"><span class="service-icon" aria-hidden="true">${motionIcon('browser')}</span><span><strong>Création de site</strong><small>Projet en 12 étapes, publication non intégrée</small></span><span class="service-arrow" aria-hidden="true">↗</span></a>
-  </div><p class="services-note">Le site est en cours de développement : les paiements réels et les abonnements ne sont pas disponibles. <a href="/fonctionnalites">Voir toutes les fonctionnalités et leurs limites ↗</a></p>
-</section>
-<section class="feature-editorial wrap"><div class="feature-copy"><span class="section-index">02 / CRÉATION DE SITE</span><h2>Votre vision. <em>Votre point de départ.</em></h2><p>Du premier choix à la demande de devis, construisez votre projet à votre rythme.</p><a class="text-link" href="/configurateur">Explorer le configurateur <span>↗</span></a><div class="feature-meta"><span>12 ÉTAPES GUIDÉES</span><span>ESTIMATION DÉTAILLÉE</span></div></div><div class="site-composition" data-motion-scene><div class="build-object build-object-pages" aria-hidden="true">${motionIcon('pages')}</div><div class="build-object build-object-palette" aria-hidden="true">${motionIcon('palette')}</div><div class="build-object build-object-code" aria-hidden="true">${motionIcon('browser')}</div>${coin('build-coin')}<div class="site-browser"><div class="browser-bar"><span>● ● ●</span><span>VOTRE PROJET / CONFIGURATEUR</span><span>↗</span></div><img class="site-browser-image" src="/apercu-configurateur.png" alt="Aperçu du configurateur : choix de l’objectif du site" decoding="async"><small class="capture-caption">CAPTURE DU CONFIGURATEUR · EXEMPLE DE PROJET</small></div><div class="floating-note"><span>VOTRE PASSEPORT</span><strong>Une idée plus claire de votre projet.</strong><span>01 — 03 &nbsp; ↗</span></div></div></section>
-<section class="tools-strip"><div class="wrap tools-grid"><div><span class="section-index">03 / OUTILS DE TEXTE</span><h2>Des mots pour <em>aller plus loin.</em></h2><p>Descriptions, idées et réponses : des modèles de texte locaux pour vous aider à démarrer.</p><a class="text-link" href="/outils">Découvrir les outils <span>↗</span></a><p class="fine-print">Sans IA externe : les textes sont générés à partir de modèles.</p></div><div class="text-composition" data-motion-scene><span class="text-spark" aria-hidden="true">${brandStar()}</span><span class="text-object" aria-hidden="true">${motionIcon('document')}</span><span class="text-pencil" aria-hidden="true">${motionIcon('pencil')}</span><div class="text-card"><div class="browser-bar"><span>OUTILS DE TEXTE</span><span>✦</span></div><small>UN PREMIER BROUILLON</small><p>« Présentez votre activité avec des mots qui vous ressemblent. »</p><div class="text-lines"><i></i><i></i><i></i></div><span class="text-tag">MODÈLES LOCAUX &nbsp; ↗</span></div></div></div></section>
-<section class="management wrap"><div class="management-heading"><span class="section-index">04 / AU QUOTIDIEN</span><h2>Tout ce qui compte, <em>au même endroit.</em></h2><p>Clients, projets, documents : retrouvez les outils essentiels dans votre espace.</p><a class="text-link" href="/app">Visiter mon espace <span>↗</span></a><figure class="showcase-photo" style="margin-top:24px"><img src="/luxe-conciergerie.jpg" alt="Carnet relié, stylo laiton et dossier de gestion sur pierre claire" decoding="async"></figure></div><div class="management-visual" data-motion-scene><div class="management-object" aria-hidden="true">${motionIcon('calendar')}</div><div class="management-title"><span>VOTRE ACTIVITÉ</span><span>VUE D’ENSEMBLE ↗</span></div><div class="management-row"><span class="management-number">01</span><strong>Projets & tâches</strong><span>↗</span></div><div class="management-row"><span class="management-number">02</span><strong>Clients & suivi</strong><span>↗</span></div><div class="management-row"><span class="management-number">03</span><strong>Documents & devis</strong><span>↗</span></div><small>APERÇU ILLUSTRATIF · FONCTIONS EN COURS DE DÉVELOPPEMENT</small></div></section>
-<section class="home-final wrap"><div class="final-content"><span class="section-index">VOTRE PROCHAINE ÉTAPE</span><h2>À vous de <em>créer la suite.</em></h2><p>Une idée suffit pour commencer.</p><div class="cta-row"><a class="btn btn-primary btn-lg" href="/app">Découvrir la plateforme <span>↗</span></a><a class="btn btn-outline btn-lg" href="/configurateur">Créer mon projet <span>→</span></a></div></div><span class="final-orbit" aria-hidden="true">${brandStar()}</span></section>
-<section class="wrap home-disclaimer"><p>Votre passeport de projet rassemble vos réponses et une estimation indicative. Paiements réels, publication de sites et abonnements payants ne sont pas disponibles.</p><a href="/tarifs">Voir les tarifs et disponibilités ↗</a></section>`;
+  <div class="compact-disclaimer">
+    <span>Votre passeport de projet rassemble vos réponses et une estimation indicative. Paiements réels, publication de sites et abonnements payants ne sont pas disponibles.</span>
+    <span class="compact-links"><a href="/fonctionnalites">Fonctionnalités ↗</a><a href="/tarifs">Tarifs ↗</a><a href="/solutions">Secteurs ↗</a></span>
+  </div>
+</section>`;
 }
 
 function featuresPage() {
@@ -230,4 +213,4 @@ function legalPage(title, body) {
   return `<section class="wrap narrow"><h1>${esc(title)}</h1>${body}</section>`;
 }
 
-module.exports = { layout, homePage, featuresPage, sectorPage, legalPage, wizardMotion, appMotion, moneyMotion, budgetToken, brandStar };
+module.exports = { layout, homePage, featuresPage, sectorPage, legalPage, wizardMotion, appMotion, moneyMotion, budgetToken, brandStar, motionIcon };

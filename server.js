@@ -196,7 +196,26 @@ app.get('/tarifs', (req, res) => {
   ${section('services','05','Options de site & services complémentaires','Des repères pour composer votre projet.',other)}
   <div class="pricing-ending"><h2>Une idée en tête ?</h2><p>Commençons par la définir ensemble.</p><a class="btn btn-primary" href="/configurateur">Créer mon projet ↗</a></div></div>`);
 });
-app.get('/solutions', (req, res) => page(req, res, 'Solutions', `<section class="wrap"><h1>Solutions par secteur</h1><div class="grid-3">${L.SECTORS.map(s => `<div class="card"><h3>${s}</h3><p>Création de site internet pour ${s.toLowerCase()} : pages essentielles, formulaire de contact et structure SEO.</p><a class="btn btn-ghost" href="/solutions/${encodeURIComponent(s)}">Découvrir</a></div>`).join('')}</div></section>`));
+const CHOICE_ICON_MAP = {
+  'Restaurant': 'food', 'Artisan': 'tool', 'Coiffeur': 'scissors', 'Garage': 'gear',
+  'Entreprise de services': 'briefcase', 'Boutique': 'bag', 'Immobilier': 'home',
+  'Santé et bien-être': 'heart', 'Association': 'users', 'Consultant': 'target',
+  'Photographe': 'camera', 'Autre': 'globe',
+  'Présenter mon entreprise': 'building', 'Obtenir des demandes de devis': 'document',
+  'Vendre des produits': 'bag', 'Prendre des réservations': 'calendar',
+  'Présenter mes réalisations': 'camera', 'Développer ma visibilité': 'search',
+  'Créer une plateforme particulière': 'nodes',
+  'Site vitrine': 'browser', 'Site professionnel': 'building', 'Site e-commerce': 'bag',
+  'Portfolio': 'camera', 'Site de réservation': 'calendar', 'Landing page': 'target', 'Site sur mesure': 'nodes',
+  'Accueil': 'home', 'À propos': 'users', 'Services': 'briefcase', 'Produits': 'bag',
+  'Tarifs': 'credit', 'Galerie': 'camera', 'Réalisations': 'target', 'Avis': 'heart',
+  'Contact': 'message', 'FAQ': 'search', 'Blog': 'pencil', 'Réservation': 'calendar', 'Mentions légales': 'document',
+  'Formulaire de contact': 'message', 'Paiement en ligne': 'credit',
+  'Espace client': 'users', 'Newsletter': 'send', 'Carte géographique': 'globe',
+  'Avis clients': 'heart', 'Multilingue': 'globe', 'Chat': 'message', 'Demande de devis': 'document'
+};
+const choiceIcon = x => `<span class="choice-icon" aria-hidden="true">${V.motionIcon(CHOICE_ICON_MAP[x] || 'layers')}</span>`;
+app.get('/solutions', (req, res) => page(req, res, 'Solutions', `<section class="wrap"><h1>Solutions par secteur</h1><p class="lead">Choisissez votre domaine d’activité en un clic pour configurer un site adapté.</p><div class="grid-3">${L.SECTORS.map(s => `<div class="card sector-card"><div class="sector-card-head">${choiceIcon(s)}<h3>${s}</h3></div><p>Création de site internet pour ${s.toLowerCase()} : pages essentielles, formulaire de contact et structure SEO.</p><div class="cta-row"><a class="btn btn-primary" href="/configurateur?secteur=${encodeURIComponent(s)}">Choisir ce secteur →</a><a class="btn btn-ghost" href="/solutions/${encodeURIComponent(s)}">Voir le guide</a></div></div>`).join('')}</div></section>`));
 app.get('/solutions/:secteur', (req, res) => {
   const s = req.params.secteur;
   if (!L.SECTORS.includes(s)) return res.status(404).send('Secteur inconnu.');
@@ -320,8 +339,8 @@ function cfgForm(step, proj, pricing) {
   const P = proj || {};
   const pages = JSON.parse(P.pages || '[]'), feats = JSON.parse(P.features || '[]');
   const optionText = x => { const option = Passport.OPTIONS.find(o => o[0] === x); return option ? '+ ' + L.money(pricing[option[1]]) : 'Sur devis · non chiffré'; };
-  const checks = (list, sel, name) => `<div class="choice-grid">${list.map(x => `<label class="choice-card"><input type="checkbox" name="${name}" value="${L.esc(x)}" ${sel.includes(x) ? 'checked' : ''}><span>${L.esc(x)}</span>${name === 'features' ? `<small data-feature-price="${L.esc(x)}">${L.esc(optionText(x))}</small>` : ''}</label>`).join('')}</div>`;
-  const radios = (list, sel, name) => `<div class="choice-grid">${list.map(x => `<label class="choice-card"><input type="radio" name="${name}" value="${L.esc(x)}" ${sel === x ? 'checked' : ''}><span>${L.esc(x)}</span>${name === 'site_type' ? `<small data-type-price="${L.esc(x)}">Base indicative ${L.money(Passport.estimate({site_type:x},pricing).total)} · ${Passport.BASES[x][2]} page(s) incluse(s)${x === 'Site sur mesure' ? ' · complément sur devis' : ''}</small>` : ''}</label>`).join('')}</div>`;
+  const checks = (list, sel, name) => `<div class="choice-grid">${list.map(x => `<label class="choice-card"><input type="checkbox" name="${name}" value="${L.esc(x)}" ${sel.includes(x) ? 'checked' : ''}>${choiceIcon(x)}<span class="choice-body"><span class="choice-label">${L.esc(x)}</span>${name === 'features' ? `<small data-feature-price="${L.esc(x)}">${L.esc(optionText(x))}</small>` : ''}</span></label>`).join('')}</div>`;
+  const radios = (list, sel, name) => `<div class="choice-grid">${list.map(x => `<label class="choice-card"><input type="radio" name="${name}" value="${L.esc(x)}" ${sel === x ? 'checked' : ''}>${choiceIcon(x)}<span class="choice-body"><span class="choice-label">${L.esc(x)}</span>${name === 'site_type' ? `<small data-type-price="${L.esc(x)}">Base indicative ${L.money(Passport.estimate({site_type:x},pricing).total)} · ${Passport.BASES[x][2]} page(s) incluse(s)${x === 'Site sur mesure' ? ' · complément sur devis' : ''}</small>` : ''}</span></label>`).join('')}</div>`;
   const idn = JSON.parse(P.identity || '{}'), cont = JSON.parse(P.content || '{}'), seo = JSON.parse(P.seo || '{}'), dom = JSON.parse(P.domain || '{}');
   switch (step) {
     case 1: return `<h2>Étape 1 — Votre activité</h2>${radios(L.SECTORS, P.sector, 'sector')}`;
@@ -380,7 +399,7 @@ app.get('/configurateur', (req, res) => {
   const step = Number(req.query.etape || 1);
   if (!Number.isInteger(step) || step < 1 || step > 12) return res.status(400).send('Étape invalide.');
   const pricing = getPricing();
-  const stepsNav = CFG_STEPS.map((s, i) => `<span class="${i + 1 === step ? 'on' : ''}">${i + 1}. ${s}</span>`).join('');
+  const stepsNav = CFG_STEPS.map((s, i) => proj ? `<a href="/configurateur?projet=${proj.id}&etape=${i + 1}" class="${i + 1 === step ? 'on' : ''}">${i + 1}. ${s}</a>` : `<span class="${i + 1 === step ? 'on' : ''}">${i + 1}. ${s}</span>`).join('');
   if (!u) return page(req, res, 'Configurateur de site', `<section class="wrap narrow"><h1>Configurateur de site</h1><p>Connectez-vous ou créez un compte gratuit avant de commencer : vos réponses seront enregistrées et vous pourrez reprendre votre projet.</p><div class="cta-row"><a class="btn btn-primary" href="/inscription">Créer un compte</a><a class="btn" href="/connexion?next=%2Fconfigurateur">Se connecter</a></div></section>`);
   if (req.query.projet && !proj) return res.status(404).send('Projet introuvable.');
   if (proj && proj.status !== 'brouillon') return page(req, res, 'Demande transmise', `<section class="wrap narrow"><h1>Demande déjà transmise</h1><p>La demande est figée. Contactez le support pour toute modification.</p><a class="btn btn-primary" href="/app/projets/${proj.id}/passeport">Voir le passeport</a> <a class="btn" href="/app/projets">Mes projets</a></section>`);
@@ -475,9 +494,9 @@ app.get('/app', requireAuth, (req, res) => {
     ['projets','Projets de site','/app/projets'], ['clients','Clients','/app/clients'], ['devis','Devis','/app/devis'],
     ['factures','Factures','/app/factures'], ['resa','Réservations','/app/reservations'], ['produits','Produits','/app/boutique']
   ];
-  appPage(req, res, 'Tableau de bord', `<section class="overview-hero"><div><span class="section-index">VOTRE ACTIVITÉ / EN UN COUP D’ŒIL</span><h1>Vue d’ensemble</h1><p>Bonjour ${L.esc(u.name || u.email)} — offre ${L.esc(u.plan)} · ${u.credits} crédits de texte</p><a class="btn btn-primary" href="#mes-services">Choisir un service <span aria-hidden="true">↓</span></a></div><div class="overview-orbit" aria-hidden="true"><span>${V.brandStar()}</span><i></i><i></i></div></section>
+  appPage(req, res, 'Tableau de bord', `<section class="overview-hero"><div><span class="section-index">VOTRE ACTIVITÉ / COCKPIT</span><h1>Vue d’ensemble</h1><p>Bonjour ${L.esc(u.name || u.email)} — offre ${L.esc(u.plan)} · ${u.credits} crédits de texte</p><div class="cta-row"><form method="POST" action="/app/projets/rapide"><button class="btn btn-primary" type="submit">+ Site rapide</button></form><a class="btn btn-outline" href="/app/devis/nouveau">+ Nouveau devis</a><a class="btn btn-outline" href="/app/clients">+ Nouveau client</a><a class="btn btn-outline" href="/app/outils">+ Outil de texte</a><a class="btn btn-ghost" href="#mes-services">Tous les outils ↓</a></div></div><div class="overview-orbit" aria-hidden="true"><span>${V.brandStar()}</span><i></i><i></i></div></section>
   <section aria-labelledby="quick-guide-title">
-    <div class="overview-section-heading"><div><span class="section-index">DÉMARRAGE RAPIDE</span><h2 id="quick-guide-title">Que souhaitez-vous faire aujourd’hui&nbsp;?</h2></div><span class="muted">Accès directs simples pour démarrer sans chercher</span></div>
+    <div class="overview-section-heading"><div><span class="section-index">DÉMARRAGE RAPIDE</span><h2 id="quick-guide-title">Que souhaitez-vous faire aujourd’hui&nbsp;?</h2></div><span class="muted">Accès directs : créez un site, un devis ou un client en un clic.</span></div>
     <div class="quick-guide-grid">
       <a class="quick-guide-card" href="/app/projets"><strong>Créer ou modifier mon site</strong><span>Éditeur visuel simple, aperçu plein écran ou guide en 12 étapes.</span></a>
       <a class="quick-guide-card" href="/app/devis"><strong>Préparer un devis ou une facture</strong><span>Calcul automatique des montants et aperçu prêt à imprimer.</span></a>

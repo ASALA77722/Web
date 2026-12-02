@@ -7,14 +7,16 @@ const writeCookie = (name, val) => {
 const themeButton = document.getElementById('themeBtn');
 function syncThemeButton() {
   if (!themeButton) return;
-  const dark = document.documentElement.classList.contains('dark');
+  const dark = !document.documentElement.classList.contains('light');
   themeButton.setAttribute('aria-pressed', String(dark));
   themeButton.textContent = isEn() ? (dark ? 'Day mode' : 'Night mode') : (dark ? 'Mode jour' : 'Mode nuit');
 }
 syncThemeButton();
 themeButton?.addEventListener('click', () => {
-  const d = document.documentElement.classList.toggle('dark');
-  const val = d ? 'dark' : 'light';
+  const toLight = !document.documentElement.classList.contains('light');
+  document.documentElement.classList.toggle('light', toLight);
+  document.documentElement.classList.toggle('dark', !toLight);
+  const val = toLight ? 'light' : 'dark';
   try { localStorage.setItem('theme', val); } catch (e) {}
   writeCookie('theme', val);
   syncThemeButton();

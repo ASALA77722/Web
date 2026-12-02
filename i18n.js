@@ -5,7 +5,7 @@ function getPrefs(req) {
   const cookies = parseCookies(req);
   const qLang = req.query && typeof req.query.lang === 'string' ? req.query.lang : '';
   const lang = (qLang === 'en' || qLang === 'fr') ? qLang : (cookies.lang === 'en' ? 'en' : 'fr');
-  const theme = cookies.theme === 'dark' ? 'dark' : 'light';
+  const theme = cookies.theme === 'light' ? 'light' : 'dark';
   const reading = cookies.read === 'large' ? 'large' : 'normal';
   const motion = cookies.motion === 'off' ? 'off' : 'on';
   return { lang, theme, reading, motion };
@@ -128,6 +128,44 @@ const RAW_PHRASES = [
   ['Questions fréquentes', 'Frequently Asked Questions'],
   ['Configurateur de site', 'Website Builder'],
 
+  ['COCKPIT PRO • TOUT-EN-UN', 'COCKPIT PRO • ALL-IN-ONE'],
+  ['Votre activité,', 'Your business,'],
+  ['en un clic.', 'one click away.'],
+  ['Choisissez un sujet ci-dessous pour démarrer immédiatement — sans chercher.', 'Pick any topic below to start straight away — no endless scrolling.'],
+  ['Démarrer gratuitement', 'Start for free'],
+  ['Créer mon site', 'Create my site'],
+  ['COCKPIT ACTIF', 'LIVE COCKPIT'],
+  ['Que voulez-vous faire ?', 'What would you like to do?'],
+  ['Appuyez directement sur un sujet :', 'Tap a topic to open it straight away:'],
+  ['Configurer ou éditer', 'Configure or edit'],
+  ['Fiches et suivi', 'Contacts & follow-ups'],
+  ['Brouillons rapides', 'Fast drafts'],
+  ['Créneaux en ligne', 'Online booking slots'],
+  ['Suivi d’avancement', 'Track progress'],
+  ['Textes locaux prêts', 'Ready local templates'],
+  ['Visuels export PNG', 'PNG visual export'],
+  ['Brouillons non conformes', 'Non-compliant drafts'],
+  ['Catalogue sans vente en ligne', 'Catalogue (no online sales)'],
+  ['Produits et stock', 'Products & inventory'],
+  ['Notes et modèles', 'Notes & templates'],
+  ['Simple dès la 1ère page', 'Clear from the first screen'],
+  ['Mode Jour / Nuit, Texte A+, FR / EN', 'Day / Night, A+ Text, FR / EN'],
+  ['Export JSON & HTML à tout moment', 'Export JSON & HTML anytime'],
+  ['Prototype : paiements réels, abonnements payants et publication automatique non intégrés.', 'Prototype notice: live payments, paid subscriptions and automated site hosting are not active.'],
+  ['Choisir ce secteur', 'Choose this industry'],
+  ['Voir le guide', 'View guide'],
+  ['Choisissez votre domaine d’activité en un clic pour configurer un site adapté.', 'Pick your industry in one click to set up a matching website.'],
+  ['VOTRE ACTIVITÉ / COCKPIT', 'YOUR BUSINESS / COCKPIT'],
+  ['Tous les outils', 'All tools'],
+  ['Vue d’ensemble', 'Overview'],
+  ['Devis · brouillons', 'Quotes · drafts'],
+  ['Factures · brouillons', 'Invoices · drafts'],
+  ['Navigation rapide des 12 étapes :', 'Quick step selector (1–12):'],
+  ['Accès directs : créez un site, un devis ou un client en un clic.', 'Direct shortcuts: start a website, a quote or a client in one click.'],
+  ['+ Site rapide', '+ Quick site'],
+  ['+ Nouveau devis', '+ New quote'],
+  ['+ Nouveau client', '+ New client'],
+  ['+ Outil de texte', '+ Text tool'],
   // Accueil & sections éditoriales
   ['L’ESPACE DE VOTRE ACTIVITÉ', 'YOUR BUSINESS WORKSPACE'],
   ['Les grandes idées méritent', 'Great ideas deserve'],

@@ -13,15 +13,15 @@ const I18n = require('../i18n');
   const keys = [...src.matchAll(/\['([^']+)'\s*,\s*'([^']+)'\]/g)].map(m => m[1]);
   assert.equal(new Set(keys).size, keys.length, 'RAW_PHRASES ne doit contenir aucun doublon');
 
-  // Préférences par défaut et validation stricte
-  assert.deepEqual(I18n.getPrefs({ query: {}, headers: {} }), { lang: 'fr', theme: 'light', reading: 'normal', motion: 'on' });
+  // Préférences par défaut (thème futuriste sombre en premier) et validation stricte
+  assert.deepEqual(I18n.getPrefs({ query: {}, headers: {} }), { lang: 'fr', theme: 'dark', reading: 'normal', motion: 'on' });
   assert.deepEqual(
-    I18n.getPrefs({ query: { lang: 'en' }, headers: { cookie: 'theme=dark; read=large; motion=off' } }),
-    { lang: 'en', theme: 'dark', reading: 'large', motion: 'off' }
+    I18n.getPrefs({ query: { lang: 'en' }, headers: { cookie: 'theme=light; read=large; motion=off' } }),
+    { lang: 'en', theme: 'light', reading: 'large', motion: 'off' }
   );
   assert.deepEqual(
     I18n.getPrefs({ query: { lang: 'xx' }, headers: { cookie: 'lang=en; theme=neon; read=huge; motion=maybe' } }),
-    { lang: 'en', theme: 'light', reading: 'normal', motion: 'on' }
+    { lang: 'en', theme: 'dark', reading: 'normal', motion: 'on' }
   );
 
   // Traduction sans altération des scripts ni des styles
@@ -121,14 +121,14 @@ const I18n = require('../i18n');
   try {
     const c1 = makeClient();
 
-    // Accueil FR par défaut : aucun cookie posé, assets luxe & contrôles présents
+    // Accueil FR par défaut : thème futuriste sombre par défaut, aucun cookie posé, accueil compact avec choix directs
     const homeFr = await c1.get('/');
     assert.equal(homeFr.status, 200);
     assert.equal(homeFr.setCookies.length, 0);
-    assert.ok(homeFr.text.includes('<html lang="fr">'));
+    assert.ok(homeFr.text.includes('<html lang="fr" class="dark">'));
     assert.ok(homeFr.text.includes('/luxury.css'));
-    assert.ok(homeFr.text.includes('/luxe-atelier.jpg'));
-    assert.ok(homeFr.text.includes('/luxe-conciergerie.jpg'));
+    assert.ok(homeFr.text.includes('Que voulez-vous faire ?'));
+    assert.ok(homeFr.text.includes('services-list-compact'));
     assert.ok(homeFr.text.includes('id="themeBtn"') && homeFr.text.includes('id="textSizeBtn"') && homeFr.text.includes('id="motionBtn"'));
 
     // Route /preferences : sécurité anti-redirection externe sur Referer
@@ -139,19 +139,19 @@ const I18n = require('../i18n');
     assert.equal(openRedir2.status, 302);
     assert.equal(openRedir2.location, '/');
 
-    // Route /preferences : persistance sans JavaScript vers page interne valide
-    const prefRes = await c1.get('/preferences?lang=en&theme=dark&read=large&motion=off', { Referer: `${base}/fonctionnalites?tab=1` });
+    // Route /preferences : persistance sans JavaScript vers page interne valide (mode jour glacier + EN + A+)
+    const prefRes = await c1.get('/preferences?lang=en&theme=light&read=large&motion=off', { Referer: `${base}/fonctionnalites?tab=1` });
     assert.equal(prefRes.status, 302);
     assert.equal(prefRes.location, '/fonctionnalites?tab=1');
     assert.ok(prefRes.setCookies.some(x => x.startsWith('lang=en')));
-    assert.ok(prefRes.setCookies.some(x => x.startsWith('theme=dark')));
+    assert.ok(prefRes.setCookies.some(x => x.startsWith('theme=light')));
     assert.ok(prefRes.setCookies.some(x => x.startsWith('read=large')));
     assert.ok(prefRes.setCookies.some(x => x.startsWith('motion=off')));
 
-    // Pages publiques en anglais + dark + large + motion off
+    // Pages publiques en anglais + light + large + motion off
     const featEn = await c1.get('/fonctionnalites');
     assert.equal(featEn.status, 200);
-    assert.ok(featEn.text.includes('<html lang="en" class="dark large-text" data-motion="off">'));
+    assert.ok(featEn.text.includes('<html lang="en" class="light large-text" data-motion="off">'));
     assert.ok(featEn.text.includes('<title>Features — Plateforme Pro</title>'));
 
     const solEn = await c1.get('/solutions');
@@ -159,6 +159,8 @@ const I18n = require('../i18n');
     assert.ok(!solEn.text.includes('Création de site internet pour'), 'Toutes les descriptions secteur doivent être en anglais');
     assert.ok(solEn.text.includes('Website creation for health & wellness'));
     assert.ok(solEn.text.includes('Website creation for any other industry'));
+    assert.ok(solEn.text.includes('Choose this industry'));
+    assert.ok(solEn.text.includes('/configurateur?secteur=Restaurant'));
 
     // Inscription / connexion + espace en anglais
     assert.equal((await c1.post('/inscription', { name: 'Claire Test', email: 'claire@i18n.test', password: 'password123' })).status, 302);
