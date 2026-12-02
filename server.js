@@ -19,6 +19,8 @@ const QuotePages = require('./quote-pages');
 const QuoteSharing = require('./quote-sharing');
 const QuoteList = require('./quote-list');
 const QuoteProfile = require('./quote-profile');
+const Invoice = require('./invoices');
+const InvoicePages = require('./invoice-pages');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -675,13 +677,13 @@ function docPage(req, res, title, kind) {
   const activeShares = kind === 'devis' ? new Set(db.prepare("SELECT quote_id FROM quote_shares WHERE user_id=? AND revoked_at='' AND expires_at>?").all(req.user.id,new Date().toISOString()).map(x=>x.quote_id)) : new Set();
   const form = kind === 'devis'
     ? `<p>Préparez un devis détaillé avec client, prestations, TVA et aperçu imprimable.</p><div class="cta-row"><a class="btn btn-primary" href="/app/devis/nouveau">+ Préparer un devis</a><a class="btn btn-ghost" href="/app/devis/profil">Profil de devis</a></div>`
-    : `<form method="POST" action="/app/factures/ajouter" class="card"><h3>Nouvelle facture</h3><label>Titre<input name="title" required></label><label>Client (nom)<input name="client_name"></label><label>Lignes (une par ligne : description;quantité;prix)<textarea name="items" rows="4" placeholder="Prestation;1;100"></textarea></label><button class="btn btn-primary" type="submit">Créer un brouillon</button></form>`;
+    : `<p>Préparez un projet détaillé avec TVA et aperçu imprimable, sans émission.</p><a class="btn btn-primary" href="/app/factures/nouveau">+ Préparer un projet de facture</a><details class="card"><summary>Ancien formulaire de brouillon texte</summary><form method="POST" action="/app/factures/ajouter"><label>Titre<input name="title" required></label><label>Client (nom)<input name="client_name"></label><label>Lignes (une par ligne : description;quantité;prix)<textarea name="items" rows="4" placeholder="Prestation;1;100"></textarea></label><button class="btn btn-primary" type="submit">Créer un brouillon texte</button></form></details>`;
   const option=(value,label,selected)=>`<option value="${L.esc(value)}" ${selected===value?'selected':''}>${L.esc(label)}</option>`;
   const search=result ? `<form method="GET" action="/app/devis" class="card quote-search"><div><span class="section-index">VOTRE SUIVI</span><h2>Retrouver un devis</h2><p class="muted">Recherche par numéro, objet ou client. Dates de validité en UTC ; aucun rappel automatique.</p></div><div class="quote-search-fields"><label>Rechercher<input name="q" type="search" maxlength="160" value="${L.esc(filters.q)}" placeholder="Numéro, objet ou client"></label><label>Statut interne<select name="status">${option('','Tous',filters.status)}${QuoteList.STATUSES.map(x=>option(x,x,filters.status)).join('')}</select></label><label>Date de validité<select name="valid">${option('','Toutes',filters.valid)}${option('en-cours','Date non dépassée',filters.valid)}${option('expire','Date dépassée',filters.valid)}${option('inconnue','Date inconnue',filters.valid)}</select></label></div><div class="cta-row"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/app/devis">Effacer les filtres</a></div><p role="status">${result.count} résultat(s) sur ${result.total} devis · page ${result.page} / ${result.pages}</p></form>` : '';
   const pageLink=n=>'/app/devis?'+new URLSearchParams({q:filters.q,status:filters.status,valid:filters.valid,page:String(n)}).toString();
   const pagination=result && result.pages>1 ? `<nav class="quote-pagination" aria-label="Pages de devis">${result.page>1?`<a class="btn" href="${L.esc(pageLink(result.page-1))}">← Page précédente</a>`:''}<span>Page ${result.page} / ${result.pages}</span>${result.page<result.pages?`<a class="btn" href="${L.esc(pageLink(result.page+1))}">Page suivante →</a>`:''}</nav>` : '';
   appPage(req, res, title, `<h1>${title}</h1><p class="alert err">Brouillons uniquement : documents à vérifier et adapter aux obligations applicables avant toute utilisation. Aucun envoi automatique, service de signature certifiée ou facturation électronique n’est intégré.</p>${form}${search}
-  ${rows.map(r => { const items = JSON.parse(r.items || '[]'); const detailed=kind==='devis' && !!r.details_json; const linked=activeShares.has(r.id); const validity=kind==='devis'?QuoteList.validity(r,today):null; return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total ${detailed?'TTC':''} : ${L.money(r.total)} · Statut interne : ${L.esc(r.status)}</p>${kind==='devis'?`<p class="quote-validity">${validity.date ? `Valable jusqu’au ${L.esc(validity.date.split('-').reverse().join('/'))} (UTC)${validity.type==='expire'?' · date dépassée':''}` : 'Date de validité inconnue'}</p>`:''}${detailed ? '<p class="muted">Statut interne, manuel ou mis à jour après réponse par lien : aucune identité n’est vérifiée et aucun envoi automatique n’est effectué. Marquer envoyé ou accepté bloque toute modification ; vous pouvez dupliquer.</p>' : `<ul>${items.map(i => `<li>${L.esc(i.d)} × ${i.q} = ${L.money(i.q * i.p)}</li>`).join('')}</ul>`}<div class="cta-row">${detailed?`<a class="btn btn-ghost" href="/app/devis/${r.id}/apercu">Aperçu et impression</a><a class="btn btn-ghost" href="/app/devis/${r.id}/partage">Partage et réponses</a>${r.status==='brouillon'&&!linked?`<a class="btn btn-ghost" href="/app/devis/${r.id}/modifier">Modifier</a>`:linked?'<span class="muted">Devis verrouillé : lien actif.</span>':''}<form method="POST" action="/app/devis/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form>`:`<a class="btn btn-ghost" href="/app/${kind}/${r.id}/telecharger">Télécharger</a>`}<form method="POST" action="/app/${kind}/${r.id}/statut"><label>Statut manuel<select name="status"><option ${r.status === 'brouillon' ? 'selected' : ''} ${detailed && r.status!=='brouillon'?'disabled':''}>brouillon</option><option ${r.status === 'envoyé' ? 'selected' : ''} ${detailed && r.status==='accepté'?'disabled':''}>envoyé</option><option ${r.status === 'accepté' ? 'selected' : ''}>accepté</option>${detailed?'':`<option ${r.status === 'payé' ? 'selected' : ''}>payé</option>`}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div></div>`; }).join('') || (result && result.total ? '<p>Aucun devis ne correspond à ces filtres.</p>' : '<p>Aucun document.</p>')}${pagination}`);
+  ${rows.map(r => { if(kind==='factures' && r.details_json) return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total TTC : ${L.money(r.total)}</p><p class="muted">Projet non émis : référence interne, aucun paiement enregistré ni numéro légal attribué.</p><div class="cta-row"><a class="btn btn-ghost" href="/app/factures/${r.id}/apercu">Aperçu et impression</a><a class="btn btn-ghost" href="/app/factures/${r.id}/modifier">Modifier</a><form method="POST" action="/app/factures/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form></div></div>`; const items = JSON.parse(r.items || '[]'); const detailed=kind==='devis' && !!r.details_json; const linked=activeShares.has(r.id); const validity=kind==='devis'?QuoteList.validity(r,today):null; return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total ${detailed?'TTC':''} : ${L.money(r.total)} · Statut interne : ${L.esc(r.status)}</p>${kind==='devis'?`<p class="quote-validity">${validity.date ? `Valable jusqu’au ${L.esc(validity.date.split('-').reverse().join('/'))} (UTC)${validity.type==='expire'?' · date dépassée':''}` : 'Date de validité inconnue'}</p>`:''}${detailed ? '<p class="muted">Statut interne, manuel ou mis à jour après réponse par lien : aucune identité n’est vérifiée et aucun envoi automatique n’est effectué. Marquer envoyé ou accepté bloque toute modification ; vous pouvez dupliquer.</p>' : `<ul>${items.map(i => `<li>${L.esc(i.d)} × ${i.q} = ${L.money(i.q * i.p)}</li>`).join('')}</ul>`}<div class="cta-row">${detailed?`<a class="btn btn-ghost" href="/app/devis/${r.id}/apercu">Aperçu et impression</a><a class="btn btn-ghost" href="/app/devis/${r.id}/partage">Partage et réponses</a><a class="btn btn-ghost" href="/app/factures/nouveau?devis=${r.id}">Préparer un projet de facture</a>${r.status==='brouillon'&&!linked?`<a class="btn btn-ghost" href="/app/devis/${r.id}/modifier">Modifier</a>`:linked?'<span class="muted">Devis verrouillé : lien actif.</span>':''}<form method="POST" action="/app/devis/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form>`:`<a class="btn btn-ghost" href="/app/${kind}/${r.id}/telecharger">Télécharger</a>`}<form method="POST" action="/app/${kind}/${r.id}/statut"><label>Statut manuel<select name="status"><option ${r.status === 'brouillon' ? 'selected' : ''} ${detailed && r.status!=='brouillon'?'disabled':''}>brouillon</option><option ${r.status === 'envoyé' ? 'selected' : ''} ${detailed && r.status==='accepté'?'disabled':''}>envoyé</option><option ${r.status === 'accepté' ? 'selected' : ''}>accepté</option>${detailed?'':`<option ${r.status === 'payé' ? 'selected' : ''}>payé</option>`}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div></div>`; }).join('') || (result && result.total ? '<p>Aucun devis ne correspond à ces filtres.</p>' : '<p>Aucun document.</p>')}${pagination}`);
 }
 // Les nouveaux devis détaillés restent des brouillons : l'aperçu est privé et non certifié.
 function getQuoteProfile(userId) { return db.prepare('SELECT issuer_name,issuer_address,issuer_siren,issuer_vat,payment_terms,tax_mode FROM quote_profiles WHERE user_id=?').get(userId) || {}; }
@@ -790,6 +792,44 @@ app.post('/proposition/:token/repondre',rateLimit,publicQuote,(req,res)=>{
   catch(e) { res.status(e.status || 500).send(e.status ? L.esc(e.message) : 'Impossible d’enregistrer la réponse.'); }
 });
 app.get('/app/devis', requireAuth, (req, res) => docPage(req, res, 'Devis', 'devis'));
+// Projets de facture privés : aucun document n'est émis, ni règlement enregistré.
+app.get('/app/factures/nouveau',requireAuth,(req,res)=>{
+  let details=getQuoteProfile(req.user.id);
+  if (req.query.devis!==undefined) {
+    if(typeof req.query.devis!=='string' || !/^[1-9]\d{0,14}$/.test(req.query.devis)) return res.status(404).send('Devis introuvable.');
+    const quote=db.prepare('SELECT number,details_json FROM quotes WHERE id=? AND user_id=?').get(req.query.devis,req.user.id);
+    if(!quote || !quote.details_json) return res.status(404).send('Devis détaillé introuvable.');
+    try { details=Invoice.fromQuote(quote,JSON.parse(quote.details_json)); } catch {return res.status(500).send('Devis illisible.');}
+  }
+  appPage(req,res,'Projet de facture',InvoicePages.form({details}));
+});
+function invoiceVersion(row){return crypto.createHash('sha256').update(row.details_json).digest('hex');}
+function detailedInvoice(req,res,next){
+  const row=db.prepare('SELECT * FROM invoices WHERE id=? AND user_id=?').get(req.params.id,req.user.id);
+  if(!row || !row.details_json) return res.status(404).send('Projet introuvable.');
+  try {req.invoice=row;req.invoiceDetails=JSON.parse(row.details_json);} catch {return res.status(500).send('Projet illisible.');}next();
+}
+app.post('/app/factures/creer',requireAuth,(req,res)=>{
+  let d;try {d=Invoice.parse(req.body)} catch(e){res.status(400);return appPage(req,res,'Projet de facture',InvoicePages.form({details:Invoice.recover(req.body),error:e.message}));}
+  const number='PF-'+crypto.randomBytes(8).toString('hex').toUpperCase(),legacy=d.lines.map(l=>({d:l.description,q:Number(l.quantity),p:l.unit_price_cents/100}));
+  const row=db.prepare("INSERT INTO invoices (user_id,number,title,items,total,client_name,status,details_json) VALUES (?,?,?,?,?,?,'brouillon',?)").run(req.user.id,number,d.title,JSON.stringify(legacy),d.total_ttc_cents/100,d.client_name,JSON.stringify(d));
+  res.redirect(`/app/factures/${row.lastInsertRowid}/apercu`);
+});
+app.get('/app/factures/:id/apercu',requireAuth,detailedInvoice,(req,res)=>appPage(req,res,'Projet de facture',InvoicePages.preview(req.invoice,req.invoiceDetails)));
+app.get('/app/factures/:id/modifier',requireAuth,detailedInvoice,(req,res)=>appPage(req,res,'Modifier le projet',InvoicePages.form({id:req.invoice.id,details:req.invoiceDetails,version:invoiceVersion(req.invoice)})));
+app.post('/app/factures/:id/modifier',requireAuth,detailedInvoice,(req,res)=>{
+  const conflict=()=>{res.status(409);return appPage(req,res,'Projet modifié',InvoicePages.form({id:req.invoice.id,details:Invoice.recover(req.body),error:'Le projet a été modifié entre-temps.',locked:true}));};
+  if(typeof req.body.version!=='string' || req.body.version!==invoiceVersion(req.invoice)) return conflict();
+  let d;try {d=Invoice.parse(req.body)} catch(e){res.status(400);return appPage(req,res,'Modifier le projet',InvoicePages.form({id:req.invoice.id,details:Invoice.recover(req.body),error:e.message,version:invoiceVersion(req.invoice)}));}
+  const legacy=d.lines.map(l=>({d:l.description,q:Number(l.quantity),p:l.unit_price_cents/100}));
+  const updated=db.prepare('UPDATE invoices SET title=?,items=?,total=?,client_name=?,details_json=? WHERE id=? AND user_id=? AND details_json=?').run(d.title,JSON.stringify(legacy),d.total_ttc_cents/100,d.client_name,JSON.stringify(d),req.invoice.id,req.user.id,req.invoice.details_json);
+  if(!updated.changes)return conflict();res.redirect(`/app/factures/${req.invoice.id}/apercu`);
+});
+app.post('/app/factures/:id/dupliquer',requireAuth,detailedInvoice,(req,res)=>{
+  const original=req.invoice,number='PF-'+crypto.randomBytes(8).toString('hex').toUpperCase();
+  const row=db.prepare("INSERT INTO invoices (user_id,number,title,items,total,client_name,status,details_json) VALUES (?,?,?,?,?,?,'brouillon',?)").run(req.user.id,number,original.title,original.items,original.total,original.client_name,original.details_json);
+  res.redirect(`/app/factures/${row.lastInsertRowid}/modifier`);
+});
 app.get('/app/factures', requireAuth, (req, res) => docPage(req, res, 'Factures', 'factures'));
 function addDoc(req, res, kind) {
   if (typeof req.body.items !== 'string') return res.status(400).send('Lignes invalides.');
@@ -807,6 +847,7 @@ app.post('/app/factures/ajouter', requireAuth, (req, res) => addDoc(req, res, 'f
 function docStatus(req, res, kind) {
   const table = kind === 'devis' ? 'quotes' : 'invoices';
   if (!['brouillon', 'envoyé', 'accepté', 'payé'].includes(req.body.status)) return res.status(400).send('Statut invalide.');
+  if (kind === 'factures') { const invoice=db.prepare('SELECT details_json FROM invoices WHERE id=? AND user_id=?').get(req.params.id,req.user.id); if(invoice?.details_json) return res.status(409).send('Ce projet n’est pas une facture émise : aucun statut de paiement n’est disponible.'); }
   if (kind === 'devis') {
     const doc=db.prepare('SELECT details_json,status FROM quotes WHERE id=? AND user_id=?').get(req.params.id,req.user.id);
     if (!doc) return res.status(404).send('Introuvable.');
@@ -828,6 +869,7 @@ function docDownload(req, res, kind) {
   const r = db.prepare(`SELECT * FROM ${table} WHERE id = ? AND user_id = ?`).get(req.params.id, req.user.id);
   if (!r) return res.status(404).send('Introuvable.');
   if (kind === 'devis' && r.details_json) return res.redirect(`/app/devis/${r.id}/apercu`);
+  if (kind === 'factures' && r.details_json) return res.redirect(`/app/factures/${r.id}/apercu`);
   const items = JSON.parse(r.items || '[]');
   const txt = `BROUILLON NON CONFORME — ${kind === 'devis' ? 'DEVIS' : 'FACTURE'} ${r.number}\n${r.title}\nClient : ${r.client_name || 'non renseigné'}\n\n${items.map(i => `- ${i.d} x${i.q} = ${(i.q * i.p).toFixed(2)} EUR`).join('\n')}\n\nTotal : ${r.total.toFixed(2)} EUR\nStatut : ${r.status}\n\nDocument généré par PlateformePro. Vérifiez vos obligations comptables avant émission définitive.`;
   res.set('Content-Type', 'text/plain; charset=utf-8');

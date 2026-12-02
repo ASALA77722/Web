@@ -25,7 +25,7 @@
       const result=await response.json();if(version!==sequence)return;
       if (!response.ok) {totals.hidden=true;status.textContent=result.error || 'Complétez les lignes pour calculer les totaux.';return;}
       for(const [key,id] of [['ht','quoteLiveHT'],['tax','quoteLiveTax'],['ttc','quoteLiveTTC']]) document.getElementById(id).textContent=result[key];
-      totals.hidden=false;status.textContent=`Calcul actualisé : ${result.ttc} TTC. Devis non enregistré.`;
+      totals.hidden=false;status.textContent=`Calcul actualisé : ${result.ttc} TTC. ${form.dataset.document === 'projet' ? 'Projet' : 'Devis'} non enregistré.`;
     } catch {if(version===sequence){totals.hidden=true;status.textContent='Calcul en direct indisponible : réessayez ou enregistrez lorsque le service sera disponible.';}}
   }
   add.addEventListener('click',()=>{

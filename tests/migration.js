@@ -15,6 +15,7 @@ try {
   CREATE TABLE projects (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, status TEXT, price REAL);
   INSERT INTO projects VALUES (17, 42, 'Ancien projet', 'devis demandé', 123);
   CREATE TABLE invoices (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT);
+  INSERT INTO invoices VALUES (9, 42, 'Ancienne facture');
   CREATE TABLE site_sections (id INTEGER PRIMARY KEY, project_id INTEGER, type TEXT, title TEXT, text TEXT, color TEXT, ord INTEGER);
   INSERT INTO quotes VALUES (1, 42, 'Ancien devis');
   INSERT INTO site_sections VALUES (1, 3, 'texte', 'Ancienne section', 'Texte', '#123456', 1);`);
@@ -24,6 +25,8 @@ try {
   assert.ok(db.prepare('PRAGMA table_info(quotes)').all().some(c=>c.name==='client_name'));
   assert.ok(db.prepare('PRAGMA table_info(quotes)').all().some(c=>c.name==='details_json'));
   assert.equal(db.prepare('SELECT details_json FROM quotes WHERE id=1').get().details_json,'');
+  assert.ok(db.prepare('PRAGMA table_info(invoices)').all().some(c=>c.name==='details_json'));
+  assert.equal(db.prepare('SELECT title,details_json FROM invoices WHERE id=9').get().details_json,'');assert.equal(db.prepare('SELECT title FROM invoices WHERE id=9').get().title,'Ancienne facture');
   assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='quote_shares'").get());
   assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='quote_profiles'").get());
   assert.equal(db.prepare('SELECT count(*) AS n FROM quote_profiles').get().n,0);

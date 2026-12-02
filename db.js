@@ -228,6 +228,9 @@ for (const table of ['quotes', 'invoices']) {
 // Les devis détaillés conservent un instantané ; les anciens restent inchangés.
 const quoteColumns = new Set(db.prepare('PRAGMA table_info(quotes)').all().map(c => c.name));
 if (!quoteColumns.has('details_json')) db.exec("ALTER TABLE quotes ADD COLUMN details_json TEXT NOT NULL DEFAULT ''");
+// Projets de facture détaillés : les anciens documents restent inchangés.
+const invoiceColumns = new Set(db.prepare('PRAGMA table_info(invoices)').all().map(c => c.name));
+if (!invoiceColumns.has('details_json')) db.exec("ALTER TABLE invoices ADD COLUMN details_json TEXT NOT NULL DEFAULT ''");
 // Valeurs par défaut privées ; les devis déjà enregistrés restent des instantanés.
 db.exec(`CREATE TABLE IF NOT EXISTS quote_profiles (
   user_id INTEGER PRIMARY KEY,
