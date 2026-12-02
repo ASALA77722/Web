@@ -2,18 +2,18 @@
 
 :root, html.dark {
   color-scheme: dark;
-  --bg: #040711;
-  --card: #080e1d;
-  --card-glass: rgba(8, 14, 29, 0.90);
-  --surface-soft: #0d172e;
+  --bg: #000000;
+  --card: #09090d;
+  --card-glass: rgba(10, 10, 14, 0.92);
+  --surface-soft: #121218;
   --ink: #f8fafc;
   --muted: #cbd5e1;
-  --line: #1c2e50;
+  --line: #272732;
   --brand: #2563eb;
   --brand2: #60a5fa;
   --accent: #3b82f6;
   --accent-indigo: #4f46e5;
-  --accent-soft: rgba(37, 99, 235, 0.18);
+  --accent-soft: rgba(37, 99, 235, 0.16);
   --btn-bg: linear-gradient(135deg, #1e40af, #2563eb);
   --btn-ink: #ffffff;
   --ok: #34d399;
@@ -21,8 +21,8 @@
   --err: #fca5a5;
   --err-bg: rgba(239, 68, 68, 0.16);
   --radius: 14px;
-  --shadow-card: 0 14px 36px rgba(2, 6, 23, 0.68), inset 0 1px rgba(148, 163, 184, 0.10);
-  --shadow-lift: 0 22px 54px rgba(2, 6, 23, 0.80), 0 0 26px rgba(37, 99, 235, 0.18);
+  --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.8), inset 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-lift: 0 22px 54px rgba(0, 0, 0, 0.9), 0 0 22px rgba(37, 99, 235, 0.14);
 }
 
 html.light {
@@ -130,28 +130,28 @@ main a:not(.btn):not(.site-button):not(.quick-guide-card):hover { color: var(--b
 }
 .site-button:hover { background: #1e40af !important; }
 
-/* Fond ambiant spatial futuriste (Sombre) & épuré (Jour) */
+/* Fond ambiant spatial noir futuriste (Sombre) & épuré (Jour) */
 .ambient-background {
   background:
-    radial-gradient(ellipse at 82% 10%, rgba(59, 130, 246, 0.16), transparent 46%),
-    radial-gradient(ellipse at 12% 82%, rgba(99, 102, 241, 0.14), transparent 50%),
-    linear-gradient(180deg, #050814 0%, #070c1c 100%) !important;
+    radial-gradient(ellipse at 82% 10%, rgba(37, 99, 235, 0.08), transparent 45%),
+    radial-gradient(ellipse at 12% 82%, rgba(255, 255, 255, 0.03), transparent 50%),
+    linear-gradient(180deg, #000000 0%, #040406 100%) !important;
 }
 .ambient-grid {
-  opacity: 0.35;
-  background-image: linear-gradient(rgba(59, 130, 246, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(59, 130, 246, 0.08) 1px, transparent 1px) !important;
+  opacity: 0.25;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px) !important;
 }
-.ambient-arc { border-color: rgba(59, 130, 246, 0.18) !important; }
-.ambient-glow { background: radial-gradient(circle, rgba(59, 130, 246, 0.22), transparent 68%) !important; }
-.ambient-spark { background: rgba(96, 165, 250, 0.72) !important; box-shadow: 0 0 10px rgba(59, 130, 246, 0.45) !important; }
+.ambient-arc { border-color: rgba(255, 255, 255, 0.08) !important; }
+.ambient-glow { background: radial-gradient(circle, rgba(37, 99, 235, 0.12), transparent 68%) !important; }
+.ambient-spark { background: rgba(147, 197, 253, 0.55) !important; box-shadow: 0 0 8px rgba(59, 130, 246, 0.35) !important; }
 .shooting-star {
-  background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.55), rgba(191, 219, 254, 0.90)) !important;
+  background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.45), rgba(226, 232, 240, 0.85)) !important;
 }
 
 html.light .ambient-background {
   background:
-    radial-gradient(ellipse at 85% 12%, rgba(59, 130, 246, 0.12), transparent 46%),
+    radial-gradient(ellipse at 85% 12%, rgba(59, 130, 246, 0.10), transparent 46%),
     radial-gradient(ellipse at 12% 78%, rgba(29, 78, 216, 0.08), transparent 50%),
     linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%) !important;
 }
@@ -166,9 +166,9 @@ html.light .ambient-spark { background: rgba(2, 132, 199, 0.4) !important; box-s
 html.light .starfield { opacity: 0.06; }
 html.light .shooting-star { opacity: 0; }
 
-/* En-tête futuriste */
+/* En-tête futuriste noir */
 .site-header {
-  background: rgba(5, 8, 20, 0.88) !important;
+  background: rgba(2, 2, 4, 0.92) !important;
   backdrop-filter: blur(14px);
   border-bottom: 1.5px solid var(--line) !important;
 }
@@ -195,10 +195,10 @@ html.light .site-header {
 .logo .logo-word { color: var(--ink) !important; }
 .logo b, .logo span:not(.logo-mark):not(.logo-word), .logo .logo-word b { color: var(--brand) !important; }
 .logo .logo-mark {
-  background: linear-gradient(135deg, #0f1e3a, #172b52) !important;
+  background: linear-gradient(135deg, #111118, #08080c) !important;
   border: 1.5px solid var(--brand) !important;
   color: var(--brand2) !important;
-  box-shadow: 0 0 16px rgba(59, 130, 246, 0.25);
+  box-shadow: 0 0 14px rgba(59, 130, 246, 0.2);
 }
 html.light .logo .logo-mark {
   background: linear-gradient(135deg, #1d4ed8, #0284c7) !important;
@@ -373,7 +373,7 @@ input, select, textarea {
   padding: 10px 14px;
   border: 1.5px solid var(--line);
   border-radius: 9px;
-  background: #080f20;
+  background: #050508;
   color: #f8fafc;
   font-size: 1rem;
   margin-top: 6px;
@@ -547,10 +547,10 @@ html.light .hero-copy h1 em, html.light h2 em { color: var(--brand); }
 
 /* Harmonisation des icônes flottantes animées en cyan/bleu nuit futuriste */
 .motion-object {
-  background: rgba(11, 18, 38, 0.92) !important;
-  border-color: rgba(59, 130, 246, 0.48) !important;
+  background: rgba(10, 10, 14, 0.94) !important;
+  border-color: rgba(59, 130, 246, 0.45) !important;
   color: var(--brand2) !important;
-  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.5), 0 0 16px rgba(59, 130, 246, 0.16) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75), 0 0 14px rgba(59, 130, 246, 0.14) !important;
 }
 html.light .motion-object {
   background: #ffffff !important;
