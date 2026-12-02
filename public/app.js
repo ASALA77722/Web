@@ -235,366 +235,134 @@ document.addEventListener('click', event => {
   }
 });
 
-// Réaction visuelle immédiate & ciel en vague d’étoiles fondue avec éclats.
-const TOUCH_TARGET_SELECTOR = '.btn, .service-link, .choice-card, .a11y-pill, .icon-btn, .lang-group a, .quick-guide-card, .overview-stat, .pricing-nav a, .steps-nav a, .main-nav a, .hero-visual-compact, .card';
-const canAnimate = () => !document.hidden && document.documentElement.dataset.motion !== 'off' && !reducedMotion?.matches;
-const isLightTheme = () => document.documentElement.classList.contains('light');
+// Mouvement direct synchronisé au swipe vers le bas et au défilement (léger, sans étoiles ni canvas).
+const rootEl = document.documentElement;
+const canMoveSwipe = () => !document.hidden && rootEl.dataset.motion !== 'off' && !reducedMotion?.matches;
 
-function drawSoftStar(ctx, x, y, radius, alpha, tone, withCross) {
-  if (alpha <= 0.005 || radius <= 0) return;
-  const g = ctx.createRadialGradient(x, y, 0, x, y, radius * 3.6);
-  g.addColorStop(0, `rgba(${tone}, ${alpha.toFixed(3)})`);
-  g.addColorStop(0.28, `rgba(${tone}, ${(alpha * 0.48).toFixed(3)})`);
-  g.addColorStop(0.65, `rgba(${tone}, ${(alpha * 0.12).toFixed(3)})`);
-  g.addColorStop(1, `rgba(${tone}, 0)`);
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(x, y, radius * 3.6, 0, Math.PI * 2);
-  ctx.fill();
+let scrollRaf = 0;
+let lastScrollY = window.scrollY || 0;
+let shiftTimer = 0;
+let pullTimer = 0;
+let wheelPull = 0;
 
-  if (withCross && radius > 1.2) {
-    const arm = radius * 4.4;
-    const hGrad = ctx.createLinearGradient(x - arm, y, x + arm, y);
-    hGrad.addColorStop(0, `rgba(${tone}, 0)`);
-    hGrad.addColorStop(0.5, `rgba(${tone}, ${(alpha * 0.72).toFixed(3)})`);
-    hGrad.addColorStop(1, `rgba(${tone}, 0)`);
-    ctx.strokeStyle = hGrad;
-    ctx.lineWidth = Math.max(0.8, radius * 0.45);
-    ctx.beginPath();
-    ctx.moveTo(x - arm, y);
-    ctx.lineTo(x + arm, y);
-    ctx.stroke();
+function applyScrollParallax() {
+  scrollRaf = 0;
+  if (!canMoveSwipe()) return;
+  const y = window.scrollY || 0;
+  const maxScroll = Math.max(1, rootEl.scrollHeight - window.innerHeight);
+  const pct = Math.min(1, Math.max(0, y / maxScroll));
+  const delta = y - lastScrollY;
+  lastScrollY = y;
+  const shift = Math.max(-16, Math.min(16, delta * 0.45));
+  rootEl.style.setProperty('--scroll-y', `${y.toFixed(1)}px`);
+  rootEl.style.setProperty('--scroll-pct', pct.toFixed(4));
+  rootEl.style.setProperty('--swipe-shift', `${shift.toFixed(1)}px`);
+  clearTimeout(shiftTimer);
+  shiftTimer = setTimeout(() => {
+    if (!rootEl.classList.contains('swiping-active')) rootEl.style.setProperty('--swipe-shift', '0px');
+  }, 110);
+}
 
-    const vGrad = ctx.createLinearGradient(x, y - arm, x, y + arm);
-    vGrad.addColorStop(0, `rgba(${tone}, 0)`);
-    vGrad.addColorStop(0.5, `rgba(${tone}, ${(alpha * 0.72).toFixed(3)})`);
-    vGrad.addColorStop(1, `rgba(${tone}, 0)`);
-    ctx.strokeStyle = vGrad;
-    ctx.beginPath();
-    ctx.moveTo(x, y - arm);
-    ctx.lineTo(x, y + arm);
-    ctx.stroke();
+function resetSwipeMotion() {
+  rootEl.classList.remove('swiping-active');
+  rootEl.style.setProperty('--swipe-pull', '0px');
+  rootEl.style.setProperty('--swipe-shift', '0px');
+  if (!canMoveSwipe()) {
+    rootEl.style.setProperty('--scroll-y', '0px');
+    rootEl.style.setProperty('--scroll-pct', '0');
   }
 }
 
-const STAR_TONES_DARK = ['255,255,255', '244,244,245', '212,212,216', '180,180,192'];
-const STAR_TONES_LIGHT = ['24,24,27', '63,63,70', '82,82,91', '113,113,122'];
+window.addEventListener('scroll', () => {
+  if (!canMoveSwipe()) return;
+  if (!scrollRaf) scrollRaf = requestAnimationFrame(applyScrollParallax);
+}, { passive: true });
 
-// 1) Champ stellaire de fond ondulant en vague douce & éclats d’étoiles fondus.
-const ambientHost = document.querySelector('.ambient-background');
-let syncStarWaveLoop = () => {};
-if (ambientHost) {
-  const bgCanvas = document.createElement('canvas');
-  bgCanvas.className = 'star-wave-canvas';
-  bgCanvas.setAttribute('aria-hidden', 'true');
-  ambientHost.appendChild(bgCanvas);
-  const bgCtx = bgCanvas.getContext?.('2d');
-  if (bgCtx) {
-    let bw = 0, bh = 0, bdpr = 1, bgRaf = 0, bgTime = 0, bgLast = 0, nextBurstAt = 0.8;
-    const stars = Array.from({ length: 112 }, (_, i) => ({
-      u: Math.random(),
-      v: Math.random(),
-      speed: 0.004 + Math.random() * 0.008,
-      amp: 10 + Math.random() * 24,
-      phase: Math.random() * Math.PI * 2,
-      twinkle: 0.9 + Math.random() * 1.8,
-      radius: 0.9 + Math.pow(Math.random(), 2) * 2.2,
-      toneIdx: i % 4,
-      baseAlpha: 0.25 + Math.random() * 0.55
-    }));
-    const skyBursts = [];
+// Swipe tactile (doigt) + glisser souris : fait bouger les blocs en même temps que le geste.
+let dragActive = false;
+let dragStartY = 0;
+let dragLastY = 0;
+let dragStartScrollY = 0;
 
-    function resizeBg() {
-      bdpr = Math.min(window.devicePixelRatio || 1, 2);
-      bw = window.innerWidth || 1;
-      bh = window.innerHeight || 1;
-      bgCanvas.width = Math.round(bw * bdpr);
-      bgCanvas.height = Math.round(bh * bdpr);
-      bgCtx.setTransform(bdpr, 0, 0, bdpr, 0, 0);
-    }
-    resizeBg();
-    window.addEventListener('resize', () => { resizeBg(); if (!canAnimate()) drawBgFrame(0); }, { passive: true });
+function beginDrag(y, target) {
+  if (!canMoveSwipe()) return;
+  if (target?.closest?.('input, select, textarea, option')) return;
+  dragActive = true;
+  dragStartY = y;
+  dragLastY = y;
+  dragStartScrollY = window.scrollY || 0;
+  clearTimeout(pullTimer);
+  clearTimeout(shiftTimer);
+}
 
-    function spawnSkyBurst() {
-      if (skyBursts.length >= 6) skyBursts.shift();
-      const cx = (0.12 + Math.random() * 0.76) * bw;
-      const cy = (0.12 + Math.random() * 0.72) * bh;
-      const count = 9;
-      const sparks = Array.from({ length: count }, (_, idx) => {
-        const ang = (Math.PI * 2 * idx) / count + (Math.random() - 0.5) * 0.45;
-        const spd = 16 + Math.random() * 32;
-        return {
-          x: cx, y: cy,
-          vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd,
-          phase: Math.random() * Math.PI * 2,
-          radius: 1.0 + Math.random() * 1.4,
-          toneIdx: idx % 4
-        };
-      });
-      skyBursts.push({ x: cx, y: cy, age: 0, life: 2.1, sparks });
-    }
-
-    function drawWaveBand(t, yRatio, amp, freq, alpha, tone) {
-      const baseY = bh * yRatio;
-      const bandGrad = bgCtx.createLinearGradient(0, baseY - 170, 0, baseY + 170);
-      bandGrad.addColorStop(0, `rgba(${tone}, 0)`);
-      bandGrad.addColorStop(0.45, `rgba(${tone}, ${alpha.toFixed(3)})`);
-      bandGrad.addColorStop(0.65, `rgba(${tone}, ${(alpha * 0.55).toFixed(3)})`);
-      bandGrad.addColorStop(1, `rgba(${tone}, 0)`);
-      bgCtx.fillStyle = bandGrad;
-      bgCtx.beginPath();
-      bgCtx.moveTo(0, baseY + 210);
-      for (let x = 0; x <= bw + 60; x += 60) {
-        const y = baseY + Math.sin(x * freq + t * 0.55) * amp + Math.cos(x * freq * 0.52 - t * 0.32) * (amp * 0.55);
-        bgCtx.lineTo(x, y);
-      }
-      bgCtx.lineTo(bw + 60, baseY + 240);
-      bgCtx.closePath();
-      bgCtx.fill();
-    }
-
-    function drawBgFrame(dt) {
-      bgTime += dt;
-      bgCtx.clearRect(0, 0, bw, bh);
-      const light = isLightTheme();
-      const tones = light ? STAR_TONES_LIGHT : STAR_TONES_DARK;
-      const bandAlpha = light ? 0.036 : 0.062;
-
-      // Vagues nébuleuses douces et fondues qui ondulent lentement
-      drawWaveBand(bgTime, 0.30, 38, 0.0030, bandAlpha, tones[0]);
-      drawWaveBand(bgTime + 1.8, 0.56, 46, 0.0023, bandAlpha * 0.85, tones[2]);
-      drawWaveBand(bgTime + 3.5, 0.78, 32, 0.0036, bandAlpha * 0.65, tones[3]);
-
-      // Étoiles en dégradé qui ondulent comme une vague
-      for (const s of stars) {
-        s.u = (s.u + s.speed * dt) % 1;
-        const x = s.u * bw;
-        const waveOffset = Math.sin(s.u * 6.2 + bgTime * 0.9 + s.phase) * s.amp + Math.cos(s.u * 3.1 - bgTime * 0.5) * (s.amp * 0.5);
-        const y = ((s.v * bh + waveOffset) % bh + bh) % bh;
-        const pulse = 0.55 + 0.45 * Math.sin(bgTime * s.twinkle + s.phase);
-        const alpha = (light ? 0.36 : 1) * s.baseAlpha * pulse;
-        drawSoftStar(bgCtx, x, y, s.radius, alpha, tones[s.toneIdx], s.radius > 2.0);
-      }
-
-      // Éclats d'étoiles spontanés fondus dans le courant de la vague
-      if (dt > 0 && bgTime >= nextBurstAt) {
-        spawnSkyBurst();
-        nextBurstAt = bgTime + 1.3 + Math.random() * 1.2;
-      }
-      for (let i = skyBursts.length - 1; i >= 0; i--) {
-        const b = skyBursts[i];
-        b.age += dt;
-        const p = b.age / b.life;
-        if (p >= 1) { skyBursts.splice(i, 1); continue; }
-        const fade = Math.sin(p * Math.PI);
-        const waveGlow = bgCtx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 24 + p * 78);
-        waveGlow.addColorStop(0, `rgba(${tones[0]}, ${(fade * 0.16).toFixed(3)})`);
-        waveGlow.addColorStop(0.5, `rgba(${tones[2]}, ${(fade * 0.05).toFixed(3)})`);
-        waveGlow.addColorStop(1, `rgba(${tones[2]}, 0)`);
-        bgCtx.fillStyle = waveGlow;
-        bgCtx.beginPath();
-        bgCtx.arc(b.x, b.y, 24 + p * 78, 0, Math.PI * 2);
-        bgCtx.fill();
-        drawSoftStar(bgCtx, b.x, b.y, 2.0 + fade * 1.3, fade * (light ? 0.40 : 0.80), tones[0], true);
-        for (const sp of b.sparks) {
-          sp.vx *= Math.pow(0.24, dt);
-          sp.vy *= Math.pow(0.24, dt);
-          sp.x += (sp.vx + Math.sin(b.age * 3.8 + sp.phase) * 14) * dt;
-          sp.y += (sp.vy + Math.cos(b.age * 3.2 + sp.phase) * 9) * dt;
-          drawSoftStar(bgCtx, sp.x, sp.y, sp.radius * (1 - p * 0.35), (1 - p) * (light ? 0.34 : 0.72), tones[sp.toneIdx], false);
-        }
-      }
-    }
-
-    function stepBg(now) {
-      if (!canAnimate()) { bgRaf = 0; return; }
-      const dt = bgLast ? Math.min(0.05, (now - bgLast) / 1000) : 0.016;
-      bgLast = now;
-      drawBgFrame(dt);
-      bgRaf = requestAnimationFrame(stepBg);
-    }
-
-    syncStarWaveLoop = () => {
-      if (canAnimate()) {
-        if (!bgRaf) { bgLast = 0; bgRaf = requestAnimationFrame(stepBg); }
-      } else {
-        if (bgRaf) { cancelAnimationFrame(bgRaf); bgRaf = 0; }
-        drawBgFrame(0);
-      }
-    };
-    syncStarWaveLoop();
+function moveDrag(y, isMouse) {
+  if (!dragActive || !canMoveSwipe()) return;
+  const dyTotal = y - dragStartY;
+  const dyStep = y - dragLastY;
+  dragLastY = y;
+  if (isMouse && Math.abs(dyTotal) > 6) window.getSelection?.()?.removeAllRanges?.();
+  rootEl.classList.add('swiping-active');
+  if (window.scrollY <= 2 && dragStartScrollY <= 2 && dyTotal > 0) {
+    const pull = Math.min(92, dyTotal * 0.42);
+    const shift = Math.min(22, dyTotal * 0.14);
+    rootEl.style.setProperty('--swipe-pull', `${pull.toFixed(1)}px`);
+    rootEl.style.setProperty('--swipe-shift', `${shift.toFixed(1)}px`);
+  } else {
+    const shift = Math.max(-18, Math.min(18, dyStep * 0.55));
+    rootEl.style.setProperty('--swipe-shift', `${shift.toFixed(1)}px`);
   }
 }
 
-// 2) Overlay dédié aux éclats d’étoiles fondus et ondes en vague à chaque toucher de l’écran.
-let spawnTouchStarBurst = () => {};
-let clearTouchStarCanvas = () => {};
-if (document.body) {
-  const touchCanvas = document.createElement('canvas');
-  touchCanvas.className = 'touch-star-canvas';
-  touchCanvas.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(touchCanvas);
-  const tCtx = touchCanvas.getContext?.('2d');
-  if (tCtx) {
-    let tw = 0, th = 0, tdpr = 1, tRaf = 0, tLast = 0;
-    const bursts = [];
-
-    function resizeTouch() {
-      tdpr = Math.min(window.devicePixelRatio || 1, 2);
-      tw = window.innerWidth || 1;
-      th = window.innerHeight || 1;
-      touchCanvas.width = Math.round(tw * tdpr);
-      touchCanvas.height = Math.round(th * tdpr);
-      tCtx.setTransform(tdpr, 0, 0, tdpr, 0, 0);
-    }
-    resizeTouch();
-    window.addEventListener('resize', resizeTouch, { passive: true });
-
-    function stepTouch(now) {
-      if (!canAnimate() || bursts.length === 0) {
-        tRaf = 0;
-        tLast = 0;
-        tCtx.clearRect(0, 0, tw, th);
-        return;
-      }
-      const dt = tLast ? Math.min(0.05, (now - tLast) / 1000) : 0.016;
-      tLast = now;
-      tCtx.clearRect(0, 0, tw, th);
-      const light = isLightTheme();
-      const tones = light ? STAR_TONES_LIGHT : STAR_TONES_DARK;
-
-      for (let i = bursts.length - 1; i >= 0; i--) {
-        const b = bursts[i];
-        b.age += dt;
-        const p = b.age / b.life;
-        if (p >= 1) { bursts.splice(i, 1); continue; }
-
-        // Voile d’onde ultra fondu sans rebord circulaire dur
-        const ease = 1 - Math.pow(1 - p, 3);
-        const waveR = 26 + ease * b.maxRadius;
-        const waveAlpha = (1 - p) * (light ? 0.16 : 0.28);
-        const softWave = tCtx.createRadialGradient(b.x, b.y, 0, b.x, b.y, waveR);
-        softWave.addColorStop(0, `rgba(${tones[0]}, ${(waveAlpha * 0.85).toFixed(3)})`);
-        softWave.addColorStop(0.32, `rgba(${tones[1]}, ${(waveAlpha * 0.42).toFixed(3)})`);
-        softWave.addColorStop(0.68, `rgba(${tones[2]}, ${(waveAlpha * 0.12).toFixed(3)})`);
-        softWave.addColorStop(1, `rgba(${tones[3]}, 0)`);
-        tCtx.fillStyle = softWave;
-        tCtx.beginPath();
-        tCtx.arc(b.x, b.y, waveR, 0, Math.PI * 2);
-        tCtx.fill();
-
-        // Éclat d’étoile central fondu
-        const coreFade = Math.max(0, 1 - p * 1.35);
-        if (coreFade > 0) {
-          drawSoftStar(tCtx, b.x, b.y, 2.2 + coreFade * 2.0, coreFade * (light ? 0.50 : 0.88), tones[0], true);
-        }
-
-        // Dégradé d’étoiles qui éclate en éventail souple et ondule comme une vague
-        for (const sp of b.sparks) {
-          sp.vx *= Math.pow(0.16, dt);
-          sp.vy *= Math.pow(0.16, dt);
-          const waveDriftX = Math.sin(b.age * 4.4 + sp.x * 0.025 + sp.phase) * 24;
-          const waveDriftY = Math.cos(b.age * 3.8 + sp.x * 0.02 + sp.phase) * 16 - 5;
-          sp.x += (sp.vx + waveDriftX) * dt;
-          sp.y += (sp.vy + waveDriftY) * dt;
-          const sAlpha = Math.pow(1 - p, 1.2) * sp.alpha * (light ? 0.65 : 0.96);
-          drawSoftStar(tCtx, sp.x, sp.y, sp.radius * (1 - p * 0.4), sAlpha, tones[sp.toneIdx], sp.cross && p < 0.72);
-        }
-      }
-
-      if (bursts.length > 0 && canAnimate()) {
-        tRaf = requestAnimationFrame(stepTouch);
-      } else {
-        tRaf = 0;
-        tLast = 0;
-        tCtx.clearRect(0, 0, tw, th);
-      }
-    }
-
-    clearTouchStarCanvas = () => {
-      if (tRaf) { cancelAnimationFrame(tRaf); tRaf = 0; }
-      tLast = 0;
-      bursts.length = 0;
-      tCtx.clearRect(0, 0, tw, th);
-    };
-
-    spawnTouchStarBurst = (x, y, subtle) => {
-      if (!canAnimate() || !Number.isFinite(x) || !Number.isFinite(y)) return;
-      if (bursts.length >= 12) bursts.shift();
-      const count = subtle ? 9 : 24;
-      const sparks = Array.from({ length: count }, (_, idx) => {
-        const ang = (Math.PI * 2 * idx) / count + (Math.random() - 0.5) * 0.65;
-        const speed = (subtle ? 26 : 38) + Math.pow(Math.random(), 0.85) * (subtle ? 72 : 145);
-        return {
-          x, y,
-          vx: Math.cos(ang) * speed,
-          vy: Math.sin(ang) * speed,
-          phase: Math.random() * Math.PI * 2,
-          radius: (subtle ? 0.85 : 0.95) + Math.random() * 2.1,
-          alpha: 0.48 + Math.random() * 0.52,
-          toneIdx: idx % 4,
-          cross: idx % 4 === 0
-        };
-      });
-      bursts.push({
-        x, y,
-        age: 0,
-        life: subtle ? 0.82 : 1.12,
-        maxRadius: subtle ? 52 : 96,
-        sparks
-      });
-      if (!tRaf) {
-        tLast = 0;
-        tRaf = requestAnimationFrame(stepTouch);
-      }
-    };
-  }
+function endDrag() {
+  if (!dragActive) return;
+  dragActive = false;
+  resetSwipeMotion();
 }
 
-function triggerScreenReaction(x, y, target, subtle) {
-  if (!canAnimate()) return;
-  spawnTouchStarBurst(x, y, subtle);
-  if (subtle) return;
-  const el = target?.closest?.(TOUCH_TARGET_SELECTOR);
-  if (el) {
-    el.classList.remove('touch-flash');
-    void el.offsetWidth;
-    el.classList.add('touch-flash');
-    clearTimeout(el._touchFlashTimer);
-    el._touchFlashTimer = setTimeout(() => el.classList.remove('touch-flash'), 440);
-  }
-}
+document.addEventListener('touchstart', event => {
+  if (event.touches.length === 1) beginDrag(event.touches[0].clientY, event.target);
+}, { passive: true });
+document.addEventListener('touchmove', event => {
+  if (dragActive && event.touches.length === 1) moveDrag(event.touches[0].clientY, false);
+}, { passive: true });
+document.addEventListener('touchend', endDrag, { passive: true });
+document.addEventListener('touchcancel', endDrag, { passive: true });
 
+// Glisser à la souris sur le fond / zones non interactives
 document.addEventListener('pointerdown', event => {
-  if (event.button && event.button !== 0) return;
-  triggerScreenReaction(event.clientX, event.clientY, event.target, false);
+  if (event.pointerType !== 'mouse' || event.button !== 0) return;
+  if (event.target?.closest?.('a, button, input, select, textarea, label, summary, p, h1, h2, h3, li, td, th')) return;
+  beginDrag(event.clientY, event.target);
 }, { passive: true });
-
-let lastMoveBurst = 0;
 document.addEventListener('pointermove', event => {
-  if (!event.buttons && event.pointerType !== 'touch') return;
-  const now = performance.now();
-  if (now - lastMoveBurst < 55) return;
-  lastMoveBurst = now;
-  triggerScreenReaction(event.clientX, event.clientY, null, true);
+  if (event.pointerType === 'mouse' && dragActive && event.buttons === 1) moveDrag(event.clientY, true);
+}, { passive: true });
+document.addEventListener('pointerup', endDrag, { passive: true });
+document.addEventListener('pointercancel', endDrag, { passive: true });
+
+// Molette / trackpad vers le bas quand on est tout en haut : léger suivi élastique
+window.addEventListener('wheel', event => {
+  if (!canMoveSwipe()) return;
+  if (window.scrollY <= 1 && event.deltaY < 0) {
+    wheelPull = Math.min(54, wheelPull + Math.min(18, Math.abs(event.deltaY) * 0.2));
+    rootEl.classList.add('swiping-active');
+    rootEl.style.setProperty('--swipe-pull', `${wheelPull.toFixed(1)}px`);
+    rootEl.style.setProperty('--swipe-shift', `${(wheelPull * 0.25).toFixed(1)}px`);
+    clearTimeout(pullTimer);
+    pullTimer = setTimeout(() => {
+      wheelPull = 0;
+      resetSwipeMotion();
+    }, 160);
+  }
 }, { passive: true });
 
-document.addEventListener('click', event => {
-  if (event.detail !== 0) return;
-  const el = event.target?.closest?.(TOUCH_TARGET_SELECTOR);
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  triggerScreenReaction(rect.left + rect.width / 2, rect.top + rect.height / 2, el, false);
-}, { passive: true });
-
-// Synchronise aussi la vague d'étoiles et les éclats quand l'utilisateur met en pause ou change d'onglet.
-const syncAllStarMotion = () => {
-  syncStarWaveLoop();
-  if (!canAnimate()) clearTouchStarCanvas();
+const syncSwipeMotion = () => {
+  if (!canMoveSwipe()) resetSwipeMotion();
+  else applyScrollParallax();
 };
-motionButton?.addEventListener('click', syncAllStarMotion);
-reducedMotion?.addEventListener?.('change', syncAllStarMotion);
-document.addEventListener('visibilitychange', syncAllStarMotion);
+motionButton?.addEventListener('click', syncSwipeMotion);
+reducedMotion?.addEventListener?.('change', syncSwipeMotion);
+document.addEventListener('visibilitychange', syncSwipeMotion);
+
 
 
