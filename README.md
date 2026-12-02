@@ -21,7 +21,7 @@ Express, SQLite, Nodemailer et le SDK Stripe sont les dépendances principales d
 - Réservations : services, plages hebdomadaires et lien public activable, créneaux UTC, demandes et protection contre les chevauchements ; sans notification ni paiement.
 - Simulateur financier avec quantités, tarifs, commissions hypothétiques, coûts et remboursements modifiables ; calculateur administratif de repère de prix à partir des coûts saisis.
 - Parcours Stripe **exclusivement de test** pour une offre fictive de site, webhook signé et idempotent, données séparées des revenus réels.
-- Sauvegarde SQLite cohérente, fichier Docker et configuration Render de démo préparés (ni Docker ni Render réel testés ici).
+- Sauvegardes SQLite cohérentes, dont une option chiffrée et restaurable ; fichier Docker et configuration Render de démo préparés (ni Docker ni Render réel testés ici).
 - Vue d'administration des utilisateurs, demandes de sites détaillées et leur statut, tarifs, dépenses, partenaires et support ; simulateur indicatif.
 - Projets internes et tâches, recherche de contacts, suivi manuel des actions et dates dans le CRM et le tableau de bord, modification de produits, échange de messages de support dans l’espace client, export JSON des données et suppression du compte avec confirmation par mot de passe.
 - Interface responsive avec thème clair/sombre, menu mobile et CSS local.
@@ -38,7 +38,7 @@ Depuis Devis, le formulaire permet de saisir l’émetteur (SIREN à neuf chiffr
 
 Les nouveaux brouillons ont un aperçu privé imprimable (enregistrement PDF possible depuis le navigateur), une édition avant changement de statut et une duplication. Le statut est manuel ou mis à jour après une réponse par lien ; il ne démontre ni l’identité du client ni un paiement. Marquer un devis envoyé ou accepté bloque sa modification ; une copie reste possible. Les modifications et statuts sont isolés par compte. Les champs sont des instantanés, non une synchronisation avec les fiches clients.
 
-Une fonction **expérimentale** crée à la demande un lien confidentiel vers un instantané figé du brouillon, révocable, valable au plus 30 jours et jamais au-delà de la date de validité (UTC). Il est affiché une seule fois : l’ouvrir et copier son adresse dans le navigateur, puis la transmettre manuellement par un canal sûr. Toute personne en possession du lien peut lire le devis et répondre ; aucun email n’est envoyé, aucune identité n’est vérifiée et le lien peut apparaître dans l’historique du navigateur ou les journaux d’un proxy. Le secret aléatoire est uniquement conservé sous forme de condensat dans SQLite ; le partage renvoie les en-têtes `no-store`, `strict-origin` (sans chemin du lien dans le Referer) et `noindex`. L’instantané est verrouillé pendant la validité du lien ; le révoquer avant modification ou dupliquer. La réponse enregistre le nom déclaré et l’heure UTC une seule fois et met le statut à « accepté » ; ce n’est pas une signature électronique certifiée ni une preuve d’identité. Une réponse peut avoir des conséquences contractuelles : faire valider le parcours et les documents par un professionnel du droit avant usage. L’export du compte inclut les réponses mais pas les condensats de jetons ; supprimer le compte supprime aussi les liens et réponses, sous réserve des éventuelles obligations légales de conservation.
+Une fonction **expérimentale** crée à la demande un lien confidentiel vers un instantané figé du brouillon, révocable, valable au plus 30 jours et jamais au-delà de la date de validité (UTC). Il est affiché une seule fois : l’ouvrir et copier son adresse dans le navigateur, puis la transmettre manuellement par un canal sûr. Toute personne en possession du lien peut lire le devis et répondre ; aucun email n’est envoyé, aucune identité n’est vérifiée et le lien peut apparaître dans l’historique du navigateur ou les journaux d’un proxy. Le secret aléatoire est uniquement conservé sous forme de condensat dans SQLite ; le partage renvoie les en-têtes `no-store`, `strict-origin` (sans chemin du lien dans le Referer) et `noindex`. L’instantané est verrouillé pendant la validité du lien ; le révoquer avant modification ou dupliquer. La réponse enregistre le nom déclaré et l’heure UTC une seule fois et met le statut à « accepté » ; ce n’est pas une signature électronique certifiée ni une preuve d’identité. Une réponse peut avoir des conséquences contractuelles : faire valider le parcours et les documents par un professionnel du droit avant usage. L’historique permet d’ouvrir et d’imprimer chaque version réellement partagée, avec la réponse déclarée lorsqu’elle existe, même après révocation ou modification du brouillon. Ce relevé n’authentifie pas le déclarant et ne constitue pas un service de preuve certifié. L’export du compte inclut les réponses mais pas les condensats de jetons ; supprimer le compte supprime aussi les liens et réponses, sous réserve des éventuelles obligations légales de conservation.
 
 Ce n’est **pas un service de devis ou facturation certifié** : des mentions et règles supplémentaires dépendent du secteur, du type de client et du régime fiscal. La validité du SIREN, l’admissibilité aux taux et la conformité ne sont pas vérifiées automatiquement ; l’aperçu reste explicitement marqué « brouillon ». Aucune facturation électronique, transmission automatique, signature certifiée ou émission automatique n’est intégrée. Les factures ne sont pas encore refondues. Voir [les indications officielles sur les devis et les exigences sectorielles](https://www.service-public.fr/particuliers/vosdroits/F31144), et demander une validation professionnelle avant utilisation. La démo Render utilise toujours une base éphémère : aucune donnée de client réel.
 
@@ -140,7 +140,22 @@ Après création et configuration de votre compte de test **sans achat**, défin
 
 ### Sauvegarde et conteneur
 
-Créer une sauvegarde cohérente, même lorsque SQLite est en mode WAL, vers un **nouveau fichier** :
+**Option chiffrée (opérateur, en ligne de commande).** La sauvegarde utilise une copie SQLite cohérente puis AES-256-GCM avec une clé dérivée par scrypt. La restauration vérifie l’authentification et l’intégrité SQLite avant de créer une **nouvelle** base ; elle ne remplace jamais une base existante. Exemple dans un terminal interactif, sans inscrire la phrase secrète dans la commande :
+
+```sh
+read -rs -p 'Phrase secrète de sauvegarde : ' BACKUP_PASSPHRASE; printf '\n'
+export BACKUP_PASSPHRASE
+DB_PATH=/chemin/base.db npm run backup:encrypted -- /chemin/protege/devis.backup.enc
+# Arrêter l’application avant une restauration ; choisir un chemin qui n’existe pas.
+npm run restore:encrypted -- /chemin/protege/devis.backup.enc /chemin/protege/base-restauree.db
+unset BACKUP_PASSPHRASE
+```
+
+Choisir une phrase secrète forte d’au moins 16 caractères, la conserver séparément dans un gestionnaire approprié et ne pas la partager dans une conversation. Sans elle la sauvegarde est irrécupérable ; la variable d’environnement peut être visible par des processus privilégiés. La copie SQLite intermédiaire de la sauvegarde est **temporairement en clair** dans un répertoire privé du système ; la restauration crée également une copie temporaire en clair dans le dossier de destination. Ces fichiers sont supprimés à la fin normale ou en cas d’erreur gérée, mais peuvent subsister après un arrêt brutal : sécuriser et vérifier ces emplacements. La restauration nécessite un système de fichiers acceptant les liens physiques. Conserver les sauvegardes chiffrées hors de la machine, tester régulièrement la restauration et définir une politique de conservation adaptée.
+
+**Ce mécanisme est manuel et ne crée ni stockage externe ni sauvegarde automatique.** Il ne rend pas le disque Render Free persistant, ne garantit pas la conservation des données et ne remplace pas un hébergement durable, une gestion des clés ou un audit de sécurité. Ne pas utiliser la démo pour de vrais clients.
+
+**Option historique non chiffrée :** créer une sauvegarde cohérente, même lorsque SQLite est en mode WAL, vers un **nouveau fichier** :
 
 ```sh
 DB_PATH=/chemin/base.db npm run backup -- /chemin/protege/sauvegarde.db
