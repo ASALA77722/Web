@@ -234,3 +234,54 @@ document.addEventListener('click', event => {
     navigator.clipboard.writeText(text).then(confirm).catch(() => {});
   }
 });
+
+// Réaction visuelle immédiate à chaque toucher ou clic n'importe où sur l'écran.
+const TOUCH_TARGET_SELECTOR = '.btn, .service-link, .choice-card, .a11y-pill, .icon-btn, .lang-group a, .quick-guide-card, .overview-stat, .pricing-nav a, .steps-nav a, .main-nav a, .hero-visual-compact, .card';
+function triggerScreenReaction(x, y, target) {
+  if (!document.body) return;
+  if (document.documentElement.dataset.motion === 'off' || reducedMotion?.matches) return;
+  if (Number.isFinite(x) && Number.isFinite(y)) {
+    const activeRipples = document.querySelectorAll('.touch-ripple');
+    if (activeRipples.length >= 12) activeRipples[0].remove();
+    const burst = document.createElement('div');
+    burst.className = 'touch-ripple';
+    burst.setAttribute('aria-hidden', 'true');
+    burst.style.left = `${x}px`;
+    burst.style.top = `${y}px`;
+    const glow = document.createElement('span');
+    glow.className = 'touch-ripple-glow';
+    const ring = document.createElement('span');
+    ring.className = 'touch-ripple-ring';
+    burst.append(glow, ring);
+    for (let i = 0; i < 6; i++) {
+      const spark = document.createElement('span');
+      spark.className = 'touch-spark';
+      spark.style.setProperty('--spark-ang', `${i * 60}deg`);
+      burst.append(spark);
+    }
+    document.body.append(burst);
+    setTimeout(() => burst.remove(), 600);
+  }
+  const el = target?.closest?.(TOUCH_TARGET_SELECTOR);
+  if (el) {
+    el.classList.remove('touch-flash');
+    void el.offsetWidth;
+    el.classList.add('touch-flash');
+    clearTimeout(el._touchFlashTimer);
+    el._touchFlashTimer = setTimeout(() => el.classList.remove('touch-flash'), 440);
+  }
+}
+
+document.addEventListener('pointerdown', event => {
+  if (event.button && event.button !== 0) return;
+  triggerScreenReaction(event.clientX, event.clientY, event.target);
+}, { passive: true });
+
+document.addEventListener('click', event => {
+  if (event.detail !== 0) return;
+  const el = event.target?.closest?.(TOUCH_TARGET_SELECTOR);
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  triggerScreenReaction(rect.left + rect.width / 2, rect.top + rect.height / 2, el);
+}, { passive: true });
+
