@@ -1,6 +1,7 @@
 // Vues publiques, gabarit général et composants visuels du studio de création de sites web
 const { esc, money, SECTORS } = require('./lib');
 const Studio = require('./site-studio-data');
+const CS = require('./commercial-strategy');
 
 // Symbole vectoriel minimaliste : indépendant du rendu emoji système.
 function brandStar() {
@@ -147,6 +148,7 @@ ${demo ? '<div class="demo-warning" role="status">Démo temporaire sans connexio
 <a href="/" class="${active==='accueil'?'on':''}">Accueil</a>
 <a href="/realisations" class="${active==='realisations'?'on':''}">Nos créations</a>
 <a href="/tarifs" class="${active==='tarifs'?'on':''}">Tarifs</a>
+<a href="/comparer" class="${active==='comparer'?'on':''}">Comparer</a>
 <a href="/#fonctionnement" class="${active==='fonctionnement'?'on':''}">Fonctionnement</a>
 <a href="/faq" class="${active==='faq'?'on':''}">FAQ</a>
 <a href="/contact" class="${active==='contact'?'on':''}">Contact</a>
@@ -200,7 +202,8 @@ function homePage(pricing) {
     <p class="studio-hero-sub">${esc(content.hero_subtitle)}</p>
     <div class="cta-row studio-hero-cta">
       <a class="btn btn-primary btn-lg" href="/configurateur">Créer mon site <span aria-hidden="true">→</span></a>
-      <a class="btn btn-outline btn-lg" href="/realisations">Découvrir nos réalisations</a>
+      <a class="btn btn-outline btn-lg" href="/comparer">Comparer &amp; packs 2026</a>
+      <a class="btn btn-ghost btn-lg" href="/realisations">Découvrir nos réalisations</a>
     </div>
   </div>
 
@@ -328,6 +331,27 @@ function homePage(pricing) {
       <a class="btn btn-primary" href="/configurateur?formule=${encodeURIComponent(pkg.slug)}">${pkg.is_quote_only ? 'Demander un devis' : 'Configurer ce projet'}</a>
     </article>`).join('')}
   </div>
+  ${(() => {
+    const packs = CS.getPacks(true);
+    const tax = CS.getTaxConfig();
+    if (!packs.length) return '';
+    return `<div class="packs-home-block">
+      <div class="section-head">
+        <div><span class="section-index">PACKS CLÉS EN MAIN 2026</span><h3>Offres groupées avec économie réelle vérifiée</h3></div>
+        <span class="badge">${esc(tax.regimeLabel)}</span>
+      </div>
+      <div class="grid-3">
+        ${packs.map(p => `<article class="card pricing-home-card">
+          <div class="type-card-top"><span class="badge">Pack tout inclus</span><span class="badge badge-ok">Économie : ${esc(money(p.savingsEur))}</span></div>
+          <h3>${esc(p.name)}</h3>
+          <div class="price-display">${esc(money(p.pack_price_ht))} ${tax.regime === 'normal' ? '<small class="muted">HT</small>' : '<small class="muted">(TVA non appl.)</small>'}</div>
+          <p class="muted">${esc(p.tagline)}</p>
+          <ul class="clean-list">${p.items.slice(0, 3).map(it => `<li>✓ ${esc(it.label)}</li>`).join('')}</ul>
+          <a class="btn btn-primary" href="/configurateur?pack=${encodeURIComponent(p.slug)}">Choisir ce pack →</a>
+        </article>`).join('')}
+      </div>
+    </div>`;
+  })()}
 </section>
 
 <section class="wrap studio-section" aria-labelledby="guaranteesTitle">

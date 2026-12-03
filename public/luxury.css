@@ -1852,5 +1852,10 @@ html.light .badge-warn {
   color: var(--ink);
   margin: 8px 0 10px;
 }
+.packs-home-block {
+  margin-top: 34px;
+  padding-top: 26px;
+  border-top: 1px solid var(--line);
+}
 
 

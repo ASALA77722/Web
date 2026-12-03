@@ -229,7 +229,7 @@ function registerCommercialPages(app, { page }) {
       </div>
     </section>`;
 
-    page(req, res, 'Comparateur offres & marché', body, { active: 'tarifs' });
+    page(req, res, 'Comparateur offres & marché', body, { active: 'comparer' });
   });
 }
 
