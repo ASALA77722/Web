@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+
+# Sauvegardes chiffrées et téléversements clients : à conserver hors du dépôt.
+*.backup.enc
+uploads/

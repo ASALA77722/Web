@@ -1,0 +1,16 @@
+const assert = require('node:assert/strict');
+const { estimate, estimateForProject, plan } = require('../project-passport');
+const project = {site_type:'Site professionnel', pages:JSON.stringify(['Accueil','Services','Contact','FAQ','Blog','Autre']), features:JSON.stringify(['Boutique','Paiement en ligne','Galerie']), sector:'Restaurant', objective:'Prendre des réservations', content:'{"coordonnées":true}', domain:'{"hosting":"Hébergement à prévoir"}', seo:'{"local":"Paris"}'};
+const prices = {site_pro:'700',page_supplementaire:'59.5',option_boutique:'300',option_paiement:'150'};
+const e = estimate(project, prices);
+assert.equal(e.total,1209.5);
+assert.deepEqual(e.items.map(x=>x.total),[700,59.5,300,150]);
+assert.equal(e.items.reduce((sum,x)=>sum+x.total,0),e.total);
+assert.equal(estimate({...project,site_type:'Site vitrine',pages:'[]',features:'[]'},{site_essentiel:'0'}).total,0);
+assert.equal(estimate({...project,site_type:'Site sur mesure',pages:'invalid',features:'invalid'},{}).total,1190);
+assert.match(plan(project).actions[0].text,/carte/);assert.match(plan(project).actions[1].text,/disponibilités/);assert.match(plan(project).actions[2].text,/Paris/);
+assert.equal(plan(project).checklist.find(x=>x.label.startsWith('Coordonnées')).done,true);
+assert.equal(estimateForProject({...project,status:'brouillon'},prices).estimate.total,1209.5);
+assert.deepEqual(estimateForProject({...project,status:'en cours',price_snapshot:JSON.stringify(e)}, {...prices,site_pro:'2000'}).estimate,e);
+assert.deepEqual(estimateForProject({...project,status:'en cours',price:999,price_snapshot:''},prices).estimate,{items:[],total:999});
+console.log('OK : passeport, prix détaillés, données manquantes et estimation historique.');
