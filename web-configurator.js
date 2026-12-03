@@ -37,9 +37,33 @@ const PACK_DEFAULTS = {
   'pack-boutique-demarrage': {
     site_type: 'Site e-commerce',
     services: ['Mise en place hébergement', 'Référencement technique de base'],
-    features: ['Boutique', 'Paiement en ligne']
+    features: ['Formulaire de contact', 'Paiement en ligne']
   }
 };
+
+function computeEffectiveProjectTotal(proj, est, activePack) {
+  if (!activePack || !est) return { totalHT: est ? est.total : 0, extraAmount: 0, packApplied: false };
+  const pkDef = PACK_DEFAULTS[activePack.slug];
+  if (!pkDef || (proj?.site_type && pkDef.site_type !== proj.site_type)) {
+    return { totalHT: est.total, extraAmount: 0, packApplied: false };
+  }
+  const bundledFeats = new Set(pkDef.features || []);
+  const bundledSrvs = new Set(pkDef.services || []);
+  let extraAmount = 0;
+  for (const item of est.items || []) {
+    if (item.label.startsWith('Pages supplémentaires')) {
+      extraAmount += Number(item.total || 0);
+    } else if (item.label.startsWith('Option : ')) {
+      const name = item.label.slice('Option : '.length);
+      if (!bundledFeats.has(name)) extraAmount += Number(item.total || 0);
+    } else if (item.label.startsWith('Service : ')) {
+      const name = item.label.slice('Service : '.length);
+      if (!bundledSrvs.has(name)) extraAmount += Number(item.total || 0);
+    }
+  }
+  const totalHT = Math.round((Number(activePack.pack_price_ht) + extraAmount) * 100) / 100;
+  return { totalHT, extraAmount: Math.round(extraAmount * 100) / 100, packApplied: true };
+}
 
 function draftSecret() {
   return process.env.SESSION_SECRET || 'dev-only-change-me';
@@ -156,12 +180,17 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
         return res.status(400).json({ error: 'Services invalides' });
       }
       proj.services_json = JSON.stringify([...new Set(services)]);
+      if (b.pack_slug !== undefined) proj.pack_slug = String(b.pack_slug || '').trim();
     }
 
     if (!proj.site_type) return res.json({ ready: false });
 
     const pricing = getPricing();
     const estimate = Studio.estimateWebProject(proj, pricing);
+    const activePack = proj.pack_slug ? CS.getPacks(true).find(pk => pk.slug === proj.pack_slug) : null;
+    const eff = computeEffectiveProjectTotal(proj, estimate, activePack);
+    const tax = CS.getTaxConfig();
+    const ttcVal = tax.regime === 'normal' ? Math.round(eff.totalHT * (1 + tax.vatRate / 100) * 100) / 100 : eff.totalHT;
     const features = Studio.parseJson(proj.features, []);
     const services = Studio.parseJson(proj.services_json, []);
     const compatFeats = Studio.getCompatibleOptions(proj.site_type, 'feature', true);
@@ -181,13 +210,18 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
       })
     );
 
+    const itemsText = estimate.items.map(i => `${i.label} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}`);
+    if (eff.packApplied) {
+      itemsText.push(`Pack ${activePack.name} : ${L.money(activePack.pack_price_ht)}${eff.extraAmount > 0 ? ` + options/pages hors pack ${L.money(eff.extraAmount)}` : ''} = ${L.money(eff.totalHT)} HT`);
+    }
+
     res.json({
       ready: true,
-      total: L.money(estimate.total),
+      total: tax.regime === 'normal' ? `${L.money(eff.totalHT)} HT (${L.money(ttcVal)} TTC)` : L.money(eff.totalHT),
       quoteOnly: estimate.quoteOnly,
       delayLabel: estimate.delayLabel,
       count: (Array.isArray(features) ? features.length : 0) + (Array.isArray(services) ? services.length : 0),
-      items: estimate.items.map(i => `${i.label} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}`),
+      items: itemsText,
       typePrices,
       featurePrices,
       pagePrice: L.money(pricing.page_supplementaire)
@@ -398,9 +432,9 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
 
     if (step === 6) {
       const srvs = Studio.getCompatibleOptions(P.site_type, 'service', true);
-      const packs = CS.getPacks(true);
+      const packs = CS.getPacks(true).filter(pk => !PACK_DEFAULTS[pk.slug] || !P.site_type || PACK_DEFAULTS[pk.slug].site_type === P.site_type);
       return `<h2>Étape 6 — Services complémentaires &amp; packs</h2>
-        <p class="muted">Cochez uniquement les services utiles ou sélectionnez un pack groupé économique. Le nom de domaine et l’hébergement restent facturés directement par vos fournisseurs externes : aucun abonnement caché n’est ajouté.</p>
+        <p class="muted">Cochez uniquement les services utiles ou sélectionnez un pack groupé économique. Les pages ou options ajoutées hors du pack restent comptées en supplément au tarif affiché.</p>
         ${packs.length ? `<div class="card">
           <h3>Packs groupés (optionnel)</h3>
           <div class="choice-grid">
@@ -432,7 +466,8 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
       const missingCore = !P.site_type || !P.sector || !P.objective;
       const customDetect = CS.detectOutOfCatalogRequirements({ siteType: P.site_type, pagesCount: pages.length, features: feats, services });
       const activePack = P.pack_slug ? CS.getPacks(true).find(pk => pk.slug === P.pack_slug) : null;
-      const baseHT = activePack ? activePack.pack_price_ht : est.total;
+      const eff = computeEffectiveProjectTotal(P, est, activePack);
+      const baseHT = eff.totalHT;
       const vatAmt = tax.regime === 'normal' ? Math.round(baseHT * tax.vatRate / 100 * 100) / 100 : 0;
       const totalTTC = Math.round((baseHT + vatAmt) * 100) / 100;
       const deposit30 = Math.round(totalTTC * 0.3 * 100) / 100;
@@ -475,7 +510,7 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
           <ul class="passport-list">
             ${est.items.map(i => `<li>${L.esc(i.label)} · ${i.quantity} × ${L.money(i.unit)} = <strong>${L.money(i.total)}</strong></li>`).join('')}
           </ul>
-          ${activePack ? `<p class="alert ok">Pack <strong>${L.esc(activePack.name)}</strong> appliqué : base pack ${L.money(activePack.pack_price_ht)} au lieu de ${L.money(activePack.separateTotal)} séparément (économie ${L.money(activePack.savingsEur)}).</p>` : ''}
+          ${eff.packApplied ? `<p class="alert ok">Pack <strong>${L.esc(activePack.name)}</strong> appliqué : base pack ${L.money(activePack.pack_price_ht)} au lieu de ${L.money(activePack.separateTotal)} séparément (économie ${L.money(activePack.savingsEur)})${eff.extraAmount > 0 ? ` + <strong>${L.money(eff.extraAmount)}</strong> d’options/pages hors pack` : ''}.</p>` : ''}
           <p class="price">${(est.quoteOnly || customDetect.isOutOfCatalog) ? 'Base sur devis : ' : 'Estimation indicative : '}${L.money(baseHT)}${tax.regime === 'normal' ? ` HT (${L.money(totalTTC)} TTC)` : ' (TVA non applicable)'}</p>
           <p class="estimate-delay">Délai estimatif : <strong>${L.esc(est.delayLabel)}</strong></p>
           <div class="grid-3">
@@ -606,6 +641,13 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
       site_type: proj?.site_type || PACKAGE_TO_TYPE[req.query.formule] || (L.SITE_TYPES.includes(req.query.type) ? req.query.type : '')
     };
     const est = effectiveProj.site_type ? Studio.estimateWebProject(effectiveProj, pricing) : null;
+    const panelPack = effectiveProj.pack_slug ? CS.getPacks(true).find(pk => pk.slug === effectiveProj.pack_slug) : null;
+    const panelEff = est ? computeEffectiveProjectTotal(effectiveProj, est, panelPack) : null;
+    const panelTax = CS.getTaxConfig();
+    const panelTTC = panelEff && panelTax.regime === 'normal' ? Math.round(panelEff.totalHT * (1 + panelTax.vatRate / 100) * 100) / 100 : (panelEff ? panelEff.totalHT : 0);
+    const panelDisplayTotal = panelEff
+      ? (panelTax.regime === 'normal' ? `${L.money(panelEff.totalHT)} HT (${L.money(panelTTC)} TTC)` : L.money(panelEff.totalHT))
+      : '';
     const selectedOpts = Studio.parseJson(proj?.features, []).length + Studio.parseJson(proj?.services_json, []).length;
     const maxStepReached = Number(proj?.wizard_step || 1);
 
@@ -621,12 +663,12 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
     const panel = `<aside class="estimate-panel" id="estimatePanel" data-project="${proj?.id || 'draft'}" data-step="${step}">
       <div class="estimate-heading"><span>ESTIMATION EN DIRECT</span><span>${V.brandStar()}</span></div>
       <p class="estimate-label">Estimation indicative ${V.budgetToken()}</p>
-      <strong class="estimate-total" id="estimateTotal" aria-live="polite">${est ? (est.quoteOnly ? L.money(est.total) + ' (sur devis)' : L.money(est.total)) : 'Choisissez un type'}</strong>
+      <strong class="estimate-total" id="estimateTotal" aria-live="polite">${est ? (est.quoteOnly ? panelDisplayTotal + ' (sur devis)' : panelDisplayTotal) : 'Choisissez un type'}</strong>
       <p class="estimate-delay" id="estimateDelay">${est ? 'Délai estimatif : ' + L.esc(est.delayLabel) : 'Délai estimatif : calculé dès l’étape 1'}</p>
       <p class="estimate-count" id="estimateCount">${selectedOpts} option(s) / service(s) sélectionné(s)</p>
       <details class="estimate-details">
         <summary>Détail indicatif <span>↗</span></summary>
-        <ul id="estimateItems">${est ? est.items.map(i => `<li>${L.esc(i.label)} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}</li>`).join('') : '<li>Sélectionnez un type de projet à l’étape 1.</li>'}</ul>
+        <ul id="estimateItems">${est ? est.items.map(i => `<li>${L.esc(i.label)} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}</li>`).join('') + (panelEff?.packApplied ? `<li>Pack ${L.esc(panelPack.name)} : ${L.money(panelPack.pack_price_ht)}${panelEff.extraAmount > 0 ? ` + extras ${L.money(panelEff.extraAmount)}` : ''} = <strong>${L.money(panelEff.totalHT)} HT</strong></li>` : '') : '<li>Sélectionnez un type de projet à l’étape 1.</li>'}</ul>
         <p>Montants indicatifs modifiables. Coûts externes (domaine, hébergement) non inclus sauf précision.</p>
       </details>
       <p class="estimate-status" id="estimateStatus" aria-live="polite">${hasBase ? 'Calcul actualisé en direct.' : 'Commencez par choisir un format.'}</p>
@@ -708,14 +750,20 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
         return res.redirect(`/configurateur?etape=1${proj?.id ? '&projet=' + proj.id : ''}&err=1`);
       }
       upd.site_type = b.site_type;
-      if (typeof b.pack_slug === 'string' && PACK_DEFAULTS[b.pack_slug]) {
-        upd.pack_slug = b.pack_slug;
-        upd.services_json = JSON.stringify(PACK_DEFAULTS[b.pack_slug].services || []);
-      }
-      // Filtrer d'éventuelles fonctionnalités incompatibles si l'utilisateur change de type de site
       const compatNames = new Set(Studio.getCompatibleOptions(b.site_type, 'feature', true).map(o => o.name));
       const curFeats = Studio.parseJson(proj?.features, []);
-      upd.features = JSON.stringify(curFeats.filter(f => compatNames.has(f)));
+      if (typeof b.pack_slug === 'string' && PACK_DEFAULTS[b.pack_slug] && PACK_DEFAULTS[b.pack_slug].site_type === b.site_type) {
+        upd.pack_slug = b.pack_slug;
+        upd.services_json = JSON.stringify(PACK_DEFAULTS[b.pack_slug].services || []);
+        const mergedFeats = [...new Set([...curFeats, ...(PACK_DEFAULTS[b.pack_slug].features || [])])];
+        upd.features = JSON.stringify(mergedFeats.filter(f => compatNames.has(f)));
+      } else {
+        const prevPack = proj?.pack_slug || '';
+        if (prevPack && PACK_DEFAULTS[prevPack]?.site_type !== b.site_type) {
+          upd.pack_slug = '';
+        }
+        upd.features = JSON.stringify(curFeats.filter(f => compatNames.has(f)));
+      }
     }
 
     if (step === 2) {
@@ -807,6 +855,9 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
         const cleanPack = String(b.pack_slug || '').trim();
         const validPacks = new Set(CS.getPacks(true).map(pk => pk.slug));
         if (cleanPack && !validPacks.has(cleanPack)) return res.status(400).send('Pack invalide.');
+        if (cleanPack && PACK_DEFAULTS[cleanPack]?.site_type && proj?.site_type && PACK_DEFAULTS[cleanPack].site_type !== proj.site_type) {
+          return res.status(400).send('Ce pack ne correspond pas au type de site choisi.');
+        }
         upd.pack_slug = cleanPack;
       }
     }
@@ -892,7 +943,8 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
         }
         const estimate = Studio.estimateWebProject(proj, getPricing());
         const activePack = proj.pack_slug ? CS.getPacks(true).find(pk => pk.slug === proj.pack_slug) : null;
-        let finalPrice = activePack ? activePack.pack_price_ht : estimate.total;
+        const eff = computeEffectiveProjectTotal(proj, estimate, activePack);
+        let finalPrice = eff.totalHT;
         let appliedPromo = '';
         let discountAmt = 0;
 
@@ -935,7 +987,9 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
       const fresh = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(proj.id, u.id);
       if (fresh.site_type) {
         const est = Studio.estimateWebProject(fresh, getPricing());
-        db.prepare('UPDATE projects SET price = ?, estimated_delay = ? WHERE id = ? AND user_id = ?').run(est.total, est.delayLabel, proj.id, u.id);
+        const activePack = fresh.pack_slug ? CS.getPacks(true).find(pk => pk.slug === fresh.pack_slug) : null;
+        const eff = computeEffectiveProjectTotal(fresh, est, activePack);
+        db.prepare('UPDATE projects SET price = ?, estimated_delay = ? WHERE id = ? AND user_id = ?').run(eff.totalHT, est.delayLabel, proj.id, u.id);
       }
       db.prepare("UPDATE projects SET wizard_step = MAX(wizard_step, ?), updated_at = datetime('now') WHERE id = ? AND user_id = ?")
         .run(Math.min(7, step + 1), proj.id, u.id);

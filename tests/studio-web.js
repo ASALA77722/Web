@@ -315,6 +315,17 @@ const VALID_PNG = Buffer.from(
     assert.ok(clientUpdated.text.includes('Merci pour votre rapidité !'));
     assert.ok(clientUpdated.text.includes('Avec plaisir, livraison prête.'));
 
+    // Vérifier que le lien /app/factures/:id/apercu de la facture projet fonctionne en 200 (sans 404)
+    const invLinkMatch = clientUpdated.text.match(/href="(\/app\/factures\/\d+\/apercu)"/);
+    assert.ok(invLinkMatch, 'Lien aperçu facture présent dans le suivi projet');
+    const invPreview = await anon.get(invLinkMatch[1]);
+    assert.equal(invPreview.status, 200);
+    assert.ok(invPreview.text.includes('620,00 €'));
+    const invList = await anon.get('/app/factures');
+    assert.equal(invList.status, 200);
+    assert.ok(invList.text.includes(`Facture Projet #${projectId}`));
+    assert.ok(!invList.text.includes('undefined'));
+
     // 5. Administration sans toucher au code : tarifs/options, styles, réalisations, contenus & FAQ
     assert.equal((await admin.post('/admin/tarifs/option/ajouter', {
       name: 'Module Carte Interactive',

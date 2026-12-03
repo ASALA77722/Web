@@ -23,6 +23,8 @@ function adminSubNav(current) {
     ['/admin/strategie', 'Marché & rentabilité'],
     ['/admin/indicateurs', 'Alertes & KPIs'],
     ['/admin/conformite', 'TVA & légal'],
+    ['/admin/finances', 'Finances'],
+    ['/admin/commandes', 'Commandes'],
     ['/admin/tarifs', 'Tarifs & options'],
     ['/admin/modeles', 'Modèles & styles'],
     ['/admin/realisations', 'Portfolio démo'],
@@ -375,14 +377,59 @@ function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
     const total = Number(req.body.total);
     const status = ['émise', 'payée'].includes(req.body.status) ? req.body.status : 'émise';
     if (!title || !Number.isFinite(total) || total < 0) return res.status(400).send('Facture invalide.');
+    const roundedTotal = Math.round(total * 100) / 100;
+    const totalCents = Math.round(roundedTotal * 100);
+    const tax = CS.getTaxConfig();
+    const legal = CS.getLegalConfig();
+    const contact = Studio.parseJson(p.contact_json, {});
+    const clientUser = db.prepare('SELECT name, email, company FROM users WHERE id = ?').get(p.user_id);
+    const latestQuote = db.prepare("SELECT reference FROM project_quotes WHERE project_id = ? ORDER BY CASE WHEN status='accepté' THEN 0 ELSE 1 END, id DESC LIMIT 1").get(p.id);
+    const today = new Date();
+    const issueDate = today.toISOString().slice(0, 10);
+    const dueDate = new Date(today.getTime() + 30 * 86400000).toISOString().slice(0, 10);
+    const isNormalVat = tax.regime === 'normal' && tax.vatRate > 0;
+    const vatRateStr = isNormalVat ? String(tax.vatRate) : '0';
+    const htCents = isNormalVat ? Math.round(totalCents / (1 + tax.vatRate / 100)) : totalCents;
+    const taxCents = totalCents - htCents;
+    const clientName = contact.contact_name || clientUser?.company || clientUser?.name || clientUser?.email || 'Client';
+    const details = {
+      version: 1,
+      title,
+      issue_date: issueDate,
+      due_date: dueDate,
+      service_date: '',
+      quote_reference: latestQuote?.reference || '',
+      issuer_name: legal.legal_company_name || 'AtelierWeb (à compléter dans /admin/conformite)',
+      issuer_address: legal.legal_address || 'Adresse à compléter dans /admin/conformite',
+      issuer_siren: legal.legal_siren || 'À compléter',
+      issuer_vat: legal.legal_vat_number || '',
+      client_name: clientName,
+      client_address: [contact.local_zone, clientUser?.email].filter(Boolean).join(' · ') || 'Client plateforme',
+      tax_mode: isNormalVat ? 'normal' : 'franchise',
+      lines: [{
+        description: title,
+        quantity: '1',
+        unit_price_cents: htCents,
+        vat_rate: vatRateStr,
+        ht_cents: htCents
+      }],
+      tax_groups: isNormalVat ? [{ rate: vatRateStr, base_cents: htCents, tax_cents: taxCents }] : [],
+      total_ht_cents: htCents,
+      total_tax_cents: taxCents,
+      total_ttc_cents: totalCents,
+      payment_terms: 'Règlement selon modalités convenues au devis accepté.',
+      notes: status === 'payée' ? 'Document rattaché au dossier projet — statut : payée.' : 'Document rattaché au dossier projet.'
+    };
     const number = 'FAC-' + String(p.id).padStart(4, '0') + '-' + Date.now().toString().slice(-4);
-    db.prepare('INSERT INTO invoices (user_id, number, title, items, total, paid, status) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO invoices (user_id, number, title, client_name, items, details_json, total, paid, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
       p.user_id,
       number,
       title,
-      JSON.stringify([{ description: title, quantity: 1, price: total }]),
-      Math.round(total * 100) / 100,
-      status === 'payée' ? Math.round(total * 100) / 100 : 0,
+      clientName,
+      JSON.stringify([{ d: title, q: 1, p: roundedTotal }]),
+      JSON.stringify(details),
+      roundedTotal,
+      status === 'payée' ? roundedTotal : 0,
       status
     );
     res.redirect(`/admin/projets/${p.id}?ok=1`);
@@ -482,7 +529,7 @@ function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
     db.prepare('UPDATE site_packages SET name = ?, price_label = ?, base_price = ?, included_pages = ?, delay_label = ?, tagline = ?, highlights_json = ?, active = ? WHERE id = ?')
       .run(String(req.body.name || '').trim().slice(0, 80), String(req.body.price_label || '').trim().slice(0, 60), basePrice, pages, String(req.body.delay_label || '').trim().slice(0, 80), String(req.body.tagline || '').trim().slice(0, 200), JSON.stringify(highlights), req.body.active === '0' ? 0 : 1, req.params.id);
     // Synchroniser aussi le tarif de base associé + catalogue commercial unifié
-    const keyMap = { 'site-vitrine': 'site_essentiel', 'site-professionnel': 'site_pro', 'site-ecommerce': 'site_ecommerce', 'site-sur-mesure': 'site_sur_mesure' };
+    const keyMap = { 'site-vitrine': 'site_essentiel', 'site-professionnel': 'site_pro', 'site-ecommerce': 'site_ecommerce', 'site-sur-mesure': 'site_premium' };
     if (oldPkg) {
       CS.recordPriceChange('package', oldPkg.slug, oldPkg.name, oldPkg.base_price, basePrice, req.user, 'Modification formule page Tarifs');
       if (keyMap[oldPkg.slug] && !oldPkg.is_quote_only) {

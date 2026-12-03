@@ -1998,15 +1998,15 @@ const PRICING_TO_OFFER_CODE = {
   site_essentiel: 'vitrine-essentielle',
   site_pro: 'pro-essentielle',
   site_ecommerce: 'ecom-essentielle',
-  site_sur_mesure: 'sur-mesure-etude',
+  site_premium: 'sur-mesure-etude',
   maint_essentielle: 'maint-essentielle',
   maint_pro: 'maint-pro',
   maint_premium: 'maint-premium',
   plan_starter: 'plan-starter',
   plan_pro: 'plan-pro',
   plan_business: 'plan-business',
-  logo_creation: 'opt-logo',
-  seo_local: 'opt-seo',
+  service_logo_simple: 'opt-logo',
+  service_seo_base: 'opt-seo',
   redaction_page: 'opt-redaction'
 };
 
@@ -2019,11 +2019,11 @@ function syncPricingToCommercialCatalog(newPricing, user = null, reason = 'Mise 
     if (newPricing[pkey] === undefined) continue;
     const val = round2(Number(newPricing[pkey]));
     if (!Number.isFinite(val) || val < 0) continue;
-    const existing = db.prepare('SELECT id, name, price_ht FROM catalog_offers WHERE code = ?').get(code);
+    const existing = db.prepare('SELECT id, code, name, price_ht FROM catalog_offers WHERE code = ?').get(code);
     if (!existing) continue;
     if (round2(existing.price_ht) !== val) {
       recordPriceChange('offer', code, existing.name, existing.price_ht, val, user, reason);
-      if (existing.code?.startsWith('maint-') || existing.code?.startsWith('plan-')) {
+      if (existing.code.startsWith('maint-') || existing.code.startsWith('plan-')) {
         db.prepare("UPDATE catalog_offers SET price_ht = ?, recurring_monthly_ht = ?, recurring_annual_ht = ?, last_verified_at = datetime('now') WHERE code = ?")
           .run(val, val, round2(val * 10), code);
       } else {

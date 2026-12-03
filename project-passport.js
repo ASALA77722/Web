@@ -75,15 +75,25 @@ function plan(project) {
 }
 function estimateForProject(project, pricing) {
   if (project.status === 'brouillon') {
-    const hasWebV2 = !!(project.services_json && project.services_json !== '[]') || !!(project.design_json && project.design_json !== '{}');
+    const hasWebV2 = !!(project.services_json && project.services_json !== '[]') ||
+      !!(project.design_json && project.design_json !== '{}') ||
+      !!project.pack_slug ||
+      Number(project.wizard_step || 0) > 1;
     if (hasWebV2) {
       const { estimateWebProject } = require('./site-studio-data');
-      return {estimate: estimateWebProject(project, pricing), source: 'Estimation actuelle du brouillon'};
+      const est = estimateWebProject(project, pricing);
+      if (project.pack_slug && Number.isFinite(Number(project.price)) && Number(project.price) > 0) {
+        return { estimate: { ...est, total: Number(project.price) }, source: 'Estimation actuelle du brouillon (pack appliqué)' };
+      }
+      return { estimate: est, source: 'Estimation actuelle du brouillon' };
     }
-    return {estimate: estimate(project, pricing), source: 'Estimation actuelle du brouillon'};
+    return { estimate: estimate(project, pricing), source: 'Estimation actuelle du brouillon' };
   }
   const saved = parse(project.price_snapshot, null);
-  if (saved && (saved.version === 1 || saved.version === 2) && Array.isArray(saved.items) && Number.isFinite(saved.total)) return {estimate: saved, source: 'Estimation enregistrée lors de la demande'};
-  return {estimate: {items:[], total:Number(project.price) || 0}, source: 'Estimation enregistrée ; détail non disponible pour cette ancienne demande'};
+  if (saved && (saved.version === 1 || saved.version === 2) && Array.isArray(saved.items) && Number.isFinite(saved.total)) {
+    const finalEst = Number.isFinite(saved.final_total) ? { ...saved, total: saved.final_total } : saved;
+    return { estimate: finalEst, source: 'Estimation enregistrée lors de la demande' };
+  }
+  return { estimate: { items: [], total: Number(project.price) || 0 }, source: 'Estimation enregistrée ; détail non disponible pour cette ancienne demande' };
 }
 module.exports = {estimate, estimateForProject, plan, BASES, OPTIONS};

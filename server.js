@@ -72,6 +72,9 @@ const hits = new Map();
 function rateLimit(req, res, next) {
   const ip = req.ip || 'x';
   const now = Date.now();
+  if (hits.size > 2000) {
+    for (const [k, v] of hits) if (!v.some(t => now - t < 60000)) hits.delete(k);
+  }
   const arr = (hits.get(ip) || []).filter(t => now - t < 60000);
   if (arr.length > 30) return res.status(429).send('Trop de requêtes, réessayez dans une minute.');
   arr.push(now); hits.set(ip, arr); next();
@@ -147,6 +150,8 @@ function appPage(req, res, title, body, opts = {}) {
     ['/admin/strategie', 'Marché & rentabilité'],
     ['/admin/indicateurs', 'Alertes & KPIs'],
     ['/admin/conformite', 'TVA & légal'],
+    ['/admin/finances', 'Finances'],
+    ['/admin/commandes', 'Commandes'],
     ['/admin/tarifs', 'Tarifs & options'],
     ['/admin/modeles', 'Modèles & styles'],
     ['/admin/realisations', 'Portfolio démo'],
@@ -714,7 +719,7 @@ function docPage(req, res, title, kind) {
   const pageLink=n=>'/app/devis?'+new URLSearchParams({q:filters.q,status:filters.status,valid:filters.valid,page:String(n)}).toString();
   const pagination=result && result.pages>1 ? `<nav class="quote-pagination" aria-label="Pages de devis">${result.page>1?`<a class="btn" href="${L.esc(pageLink(result.page-1))}">← Page précédente</a>`:''}<span>Page ${result.page} / ${result.pages}</span>${result.page<result.pages?`<a class="btn" href="${L.esc(pageLink(result.page+1))}">Page suivante →</a>`:''}</nav>` : '';
   appPage(req, res, title, `<h1>${title}</h1><p class="alert err">Brouillons uniquement : documents à vérifier et adapter aux obligations applicables avant toute utilisation. Aucun envoi automatique, service de signature certifiée ou facturation électronique n’est intégré.</p>${form}${search}
-  ${rows.map(r => { if(kind==='factures' && r.details_json) return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total TTC : ${L.money(r.total)}</p><p class="muted">Projet non émis : référence interne, aucun paiement enregistré ni numéro légal attribué.</p><div class="cta-row"><a class="btn btn-ghost" href="/app/factures/${r.id}/apercu">Aperçu et impression</a><a class="btn btn-ghost" href="/app/factures/${r.id}/modifier">Modifier</a><form method="POST" action="/app/factures/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form></div></div>`; const items = JSON.parse(r.items || '[]'); const detailed=kind==='devis' && !!r.details_json; const linked=activeShares.has(r.id); const validity=kind==='devis'?QuoteList.validity(r,today):null; return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total ${detailed?'TTC':''} : ${L.money(r.total)} · Statut interne : ${L.esc(r.status)}</p>${kind==='devis'?`<p class="quote-validity">${validity.date ? `Valable jusqu’au ${L.esc(validity.date.split('-').reverse().join('/'))} (UTC)${validity.type==='expire'?' · date dépassée':''}` : 'Date de validité inconnue'}</p>`:''}${detailed ? '<p class="muted">Statut interne, manuel ou mis à jour après réponse par lien : aucune identité n’est vérifiée et aucun envoi automatique n’est effectué. Marquer envoyé ou accepté bloque toute modification ; vous pouvez dupliquer.</p>' : `<ul>${items.map(i => `<li>${L.esc(i.d)} × ${i.q} = ${L.money(i.q * i.p)}</li>`).join('')}</ul>`}<div class="cta-row">${detailed?`<a class="btn btn-ghost" href="/app/devis/${r.id}/apercu">Aperçu et impression</a><a class="btn btn-ghost" href="/app/devis/${r.id}/partage">Partage et réponses</a><a class="btn btn-ghost" href="/app/factures/nouveau?devis=${r.id}">Préparer un projet de facture</a>${r.status==='brouillon'&&!linked?`<a class="btn btn-ghost" href="/app/devis/${r.id}/modifier">Modifier</a>`:linked?'<span class="muted">Devis verrouillé : lien actif.</span>':''}<form method="POST" action="/app/devis/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form>`:`<a class="btn btn-ghost" href="/app/${kind}/${r.id}/telecharger">Télécharger</a>`}<form method="POST" action="/app/${kind}/${r.id}/statut"><label>Statut manuel<select name="status"><option ${r.status === 'brouillon' ? 'selected' : ''} ${detailed && r.status!=='brouillon'?'disabled':''}>brouillon</option><option ${r.status === 'envoyé' ? 'selected' : ''} ${detailed && r.status==='accepté'?'disabled':''}>envoyé</option><option ${r.status === 'accepté' ? 'selected' : ''}>accepté</option>${detailed?'':`<option ${r.status === 'payé' ? 'selected' : ''}>payé</option>`}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div></div>`; }).join('') || (result && result.total ? '<p>Aucun devis ne correspond à ces filtres.</p>' : '<p>Aucun document.</p>')}${pagination}`);
+  ${rows.map(r => { if(kind==='factures' && r.details_json) { const isProjInv = r.number && r.number.startsWith('FAC-'); return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total TTC : ${L.money(r.total)}${isProjInv ? ` · Statut : <strong>${L.esc(r.status)}</strong>` : ''}</p><p class="muted">${isProjInv ? 'Document rattaché à votre projet (généré par l’administration).' : 'Projet non émis : référence interne, aucun paiement enregistré ni numéro légal attribué.'}</p><div class="cta-row"><a class="btn btn-ghost" href="/app/factures/${r.id}/apercu">Aperçu et impression</a>${isProjInv ? '' : `<a class="btn btn-ghost" href="/app/factures/${r.id}/modifier">Modifier</a>`}<form method="POST" action="/app/factures/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form></div></div>`; } const items = JSON.parse(r.items || '[]'); const detailed=kind==='devis' && !!r.details_json; const linked=activeShares.has(r.id); const validity=kind==='devis'?QuoteList.validity(r,today):null; return `<div class="card"><h3>${L.esc(r.number)} — ${L.esc(r.title)}</h3><p>Client : ${L.esc(r.client_name || 'non renseigné')} · Total ${detailed?'TTC':''} : ${L.money(r.total)} · Statut interne : ${L.esc(r.status)}</p>${kind==='devis'?`<p class="quote-validity">${validity.date ? `Valable jusqu’au ${L.esc(validity.date.split('-').reverse().join('/'))} (UTC)${validity.type==='expire'?' · date dépassée':''}` : 'Date de validité inconnue'}</p>`:''}${detailed ? '<p class="muted">Statut interne, manuel ou mis à jour après réponse par lien : aucune identité n’est vérifiée et aucun envoi automatique n’est effectué. Marquer envoyé ou accepté bloque toute modification ; vous pouvez dupliquer.</p>' : `<ul>${items.map(i => `<li>${L.esc(i.d)} × ${i.q} = ${L.money(i.q * i.p)}</li>`).join('')}</ul>`}<div class="cta-row">${detailed?`<a class="btn btn-ghost" href="/app/devis/${r.id}/apercu">Aperçu et impression</a><a class="btn btn-ghost" href="/app/devis/${r.id}/partage">Partage et réponses</a><a class="btn btn-ghost" href="/app/factures/nouveau?devis=${r.id}">Préparer un projet de facture</a>${r.status==='brouillon'&&!linked?`<a class="btn btn-ghost" href="/app/devis/${r.id}/modifier">Modifier</a>`:linked?'<span class="muted">Devis verrouillé : lien actif.</span>':''}<form method="POST" action="/app/devis/${r.id}/dupliquer"><button class="btn" type="submit">Dupliquer</button></form>`:`<a class="btn btn-ghost" href="/app/${kind}/${r.id}/telecharger">Télécharger</a>`}<form method="POST" action="/app/${kind}/${r.id}/statut"><label>Statut manuel<select name="status"><option ${r.status === 'brouillon' ? 'selected' : ''} ${detailed && r.status!=='brouillon'?'disabled':''}>brouillon</option><option ${r.status === 'envoyé' ? 'selected' : ''} ${detailed && r.status==='accepté'?'disabled':''}>envoyé</option><option ${r.status === 'accepté' ? 'selected' : ''}>accepté</option>${detailed?'':`<option ${r.status === 'payé' ? 'selected' : ''}>payé</option>`}</select></label><button class="btn btn-primary" type="submit">Mettre à jour</button></form></div></div>`; }).join('') || (result && result.total ? '<p>Aucun devis ne correspond à ces filtres.</p>' : '<p>Aucun document.</p>')}${pagination}`);
 }
 // Les nouveaux devis détaillés restent des brouillons : l'aperçu est privé et non certifié.
 function getQuoteProfile(userId) { return db.prepare('SELECT issuer_name,issuer_address,issuer_siren,issuer_vat,payment_terms,tax_mode FROM quote_profiles WHERE user_id=?').get(userId) || {}; }
@@ -1585,6 +1590,9 @@ app.get('/app/parametres/export', requireAuth, (req, res) => {
   data.project_revisions = db.prepare('SELECT r.* FROM project_revisions r JOIN projects p ON r.project_id = p.id WHERE p.user_id = ?').all(uid);
   data.project_versions = db.prepare('SELECT v.* FROM project_versions v JOIN projects p ON v.project_id = p.id WHERE p.user_id = ?').all(uid);
   data.project_messages = db.prepare('SELECT m.* FROM project_messages m JOIN projects p ON m.project_id = p.id WHERE p.user_id = ?').all(uid);
+  data.project_expenses = db.prepare('SELECT e.* FROM project_expenses e JOIN projects p ON e.project_id = p.id WHERE p.user_id = ?').all(uid);
+  data.project_satisfaction = db.prepare('SELECT * FROM project_satisfaction WHERE user_id = ?').all(uid);
+  data.client_subscriptions = db.prepare('SELECT * FROM client_subscriptions WHERE user_id = ?').all(uid);
   data.ticket_messages = db.prepare('SELECT m.* FROM ticket_messages m JOIN support_tickets t ON m.ticket_id = t.id WHERE t.user_id = ?').all(uid);
   data.tasks = db.prepare('SELECT t.* FROM tasks t JOIN mgmt_projects p ON t.project_id = p.id WHERE p.user_id = ?').all(uid);
   res.set('Cache-Control', 'no-store');
@@ -1627,6 +1635,9 @@ app.post('/app/parametres/supprimer-compte', requireAuth, (req, res) => {
     db.prepare('DELETE FROM project_revisions WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?) OR user_id = ?').run(uid, uid);
     db.prepare('DELETE FROM project_versions WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
     db.prepare('DELETE FROM project_messages WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
+    db.prepare('DELETE FROM project_expenses WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)').run(uid);
+    db.prepare('DELETE FROM project_satisfaction WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?) OR user_id = ?').run(uid, uid);
+    db.prepare('DELETE FROM client_subscriptions WHERE user_id = ?').run(uid);
     db.prepare('DELETE FROM test_payment_sessions WHERE offer_id IN (SELECT id FROM test_payment_offers WHERE user_id=?)').run(uid);
     db.prepare('DELETE FROM test_payment_offers WHERE user_id = ?').run(uid);
     db.prepare('DELETE FROM audit_events WHERE user_id = ?').run(uid);
@@ -1840,10 +1851,32 @@ app.post('/admin/support/:id/statut', requireAdmin, (req, res) => {
 app.get('/admin/parametres', requireAdmin, (req, res) => {
   const smtp = Mail.isConfigured() ? 'configuré (à vérifier en conditions réelles)' : 'non configuré';
   const stripe = Payments.isConfigured() ? 'mode test configuré (aucun encaissement réel)' : 'non configuré';
-  const demo = process.env.DEMO_EPHEMERAL === 'true' ? 'actif (base éphémère)' : 'inactif';
-  appPage(req, res, 'Admin — Intégrations', `<h1>Intégrations &amp; état système</h1><p>Le site est recentré sur la création de sites internet sur mesure. Les anciennes tables secondaires sont conservées en base mais masquées de l’interface publique et client.</p>
-  <div class="card"><ul><li><strong>Messagerie SMTP (réinitialisation) :</strong> ${smtp}</li><li><strong>Stripe (tests uniquement) :</strong> ${stripe}</li><li><strong>Mode invité démo :</strong> ${demo}</li><li><strong>Environnement Node :</strong> ${L.esc(process.env.NODE_ENV || 'development')}</li></ul></div>
-  <div class="cta-row"><a class="btn btn-primary" href="/admin/tarifs">Tarifs &amp; options</a><a class="btn btn-outline" href="/admin/contenus">Contenus &amp; FAQ</a></div>`, { active: 'admin' });
+  const isDemo = process.env.DEMO_EPHEMERAL === 'true';
+  const dbPath = process.env.DB_PATH || path.join(__dirname, 'data.db');
+  const isAbsDb = path.isAbsolute(String(process.env.DB_PATH || ''));
+  const uploadsDir = path.join(path.dirname(dbPath === ':memory:' ? __dirname : path.resolve(dbPath)), 'uploads');
+  appPage(req, res, 'Admin — Intégrations', `<h1>Intégrations, persistance &amp; état système</h1>
+  <div class="card">
+    <h2>État technique en cours</h2>
+    <ul>
+      <li><strong>Messagerie SMTP (réinitialisation) :</strong> ${smtp}</li>
+      <li><strong>Stripe (tests uniquement) :</strong> ${stripe}</li>
+      <li><strong>Mode démo éphémère (<code>DEMO_EPHEMERAL</code>) :</strong> ${isDemo ? '<span class="badge">ACTIF — bannière d’alerte + sessions invitées automatiques</span>' : 'inactif (mode standard avec comptes durables)'}</li>
+      <li><strong>Base SQLite (<code>DB_PATH</code>) :</strong> <code>${L.esc(dbPath)}</code> (${isAbsDb ? 'chemin absolu configuré' : 'chemin par défaut relatif'})</li>
+      <li><strong>Dépôts fichiers clients :</strong> <code>${L.esc(uploadsDir)}</code></li>
+      <li><strong>Environnement Node :</strong> ${L.esc(process.env.NODE_ENV || 'development')}</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Pourquoi la bannière « Démo temporaire » apparaît &amp; comment la supprimer durablement</h2>
+    <p>La bannière rouge et les sessions invitées sans connexion proviennent de <code>DEMO_EPHEMERAL=true</code> dans <code>render.yaml</code>, utilisé car l’offre Render <code>plan: free</code> ne possède pas de disque persistant (les redémarrages effacent SQLite).</p>
+    <ol>
+      <li>Déployer sur un environnement avec stockage persistant (Docker avec volume sur <code>/data</code>, VPS, ou offre Render avec Persistent Disk monté par ex. sur <code>/var/data</code>).</li>
+      <li>Configurer <code>DEMO_EPHEMERAL=false</code>, <code>NODE_ENV=production</code>, <code>DB_PATH=/var/data/platform.db</code> (ou <code>/data/platform.db</code>), <code>BASE_URL=https://votre-domaine</code> et un <code>SESSION_SECRET</code> fort (&ge; 32 car.).</li>
+      <li>Définir <code>ADMIN_EMAIL</code> / <code>ADMIN_PASSWORD</code> au premier démarrage et planifier <code>npm run backup:encrypted</code>.</li>
+    </ol>
+  </div>
+  <div class="cta-row"><a class="btn btn-primary" href="/admin/tarifs">Tarifs &amp; options</a><a class="btn btn-outline" href="/admin/conformite">TVA &amp; légal</a><a class="btn btn-outline" href="/admin/contenus">Contenus &amp; FAQ</a></div>`, { active: 'admin' });
 });
 
 app.use((req, res) => res.status(404).send('Page introuvable. <a href="/">Retour à l’accueil</a>'));

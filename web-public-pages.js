@@ -4,6 +4,7 @@ const L = require('./lib');
 const V = require('./views');
 const Mail = require('./mail');
 const Studio = require('./site-studio-data');
+const CS = require('./commercial-strategy');
 const CommercialPages = require('./web-commercial-pages');
 
 function registerPublicPages(app, { page, msg }) {
@@ -150,6 +151,7 @@ function registerPublicPages(app, { page, msg }) {
   app.get('/tarifs', (req, res) => {
     const content = Studio.getSiteContent();
     const pricing = getPricing();
+    const tax = CS.getTaxConfig();
     const packages = Studio.getPackages(true);
     const featOptions = Studio.getOptions(true, 'feature');
     const srvOptions = Studio.getOptions(true, 'service');
@@ -180,16 +182,19 @@ function registerPublicPages(app, { page, msg }) {
           <p>Toutes les formules sont modifiables depuis votre configurateur et validées par devis officiel avant démarrage.</p>
         </div>
         <div class="grid-4">
-          ${packages.map(pkg => `
+          ${packages.map(pkg => {
+            const baseTTC = tax.regime === 'normal' ? Math.round(Number(pkg.base_price || 0) * (1 + tax.vatRate / 100) * 100) / 100 : null;
+            return `
           <article class="card pricing-home-card">
             <span class="badge">Exemple indicatif</span>
             <h3>${L.esc(pkg.name)}</h3>
-            <div class="price-display">${L.esc(pkg.price_label)}</div>
+            <div class="price-display">${L.esc(pkg.price_label)}${tax.regime === 'normal' && !pkg.is_quote_only ? ` <small class="muted">HT (${L.money(baseTTC)} TTC)</small>` : ''}</div>
             <p>${L.esc(pkg.tagline)}</p>
             <ul class="clean-list">${pkg.highlights.map(h => `<li>✓ ${L.esc(h)}</li>`).join('')}</ul>
             <p class="muted">${L.esc(pkg.description)}<br>Délai estimatif : <strong>${L.esc(pkg.delay_label)}</strong></p>
             <a class="btn btn-primary" href="/configurateur?formule=${encodeURIComponent(pkg.slug)}">${pkg.is_quote_only ? 'Demander une étude' : 'Configurer ce format →'}</a>
-          </article>`).join('')}
+          </article>`;
+          }).join('')}
         </div>
         <p class="pricing-footnote">Page supplémentaire au-delà des pages incluses : <strong>${L.money(pricing.page_supplementaire)}</strong> / page (tarif indicatif administrable).</p>
       </section>

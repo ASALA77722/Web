@@ -447,6 +447,7 @@ function registerAdminStrategy(app, { requireAdmin, appPage, msg, audit, adminSu
               ${['demande en attente', 'actif', 'impayé', 'résilié', 'rétracté', 'remboursé'].map(st => `<option ${s.status === st ? 'selected' : ''}>${st}</option>`).join('')}
             </select>
             <input name="payment_status" maxlength="120" value="${L.esc(s.payment_status)}" placeholder="Statut paiement réel">
+            <input name="quota_used" type="number" min="0" max="10000" step="1" value="${Number(s.quota_used || 0)}" title="Quota consommé" style="max-width:110px;">
             <button class="btn btn-outline" type="submit">Mettre à jour</button>
           </form>
         </div>`).join('') || '<p class="muted">Aucune demande d’abonnement enregistrée.</p>'}
@@ -478,7 +479,15 @@ function registerAdminStrategy(app, { requireAdmin, appPage, msg, audit, adminSu
     const allowed = ['demande en attente', 'actif', 'impayé', 'résilié', 'rétracté', 'remboursé'];
     const st = allowed.includes(req.body.status) ? req.body.status : 'demande en attente';
     const paySt = String(req.body.payment_status || 'traitement manuel').slice(0, 120);
-    db.prepare('UPDATE client_subscriptions SET status = ?, payment_status = ? WHERE id = ?').run(st, paySt, req.params.id);
+    const quotaUsed = Number(req.body.quota_used);
+    if (req.body.quota_used !== undefined && (!Number.isInteger(quotaUsed) || quotaUsed < 0 || quotaUsed > 100000)) {
+      return res.status(400).send('Quota invalide.');
+    }
+    if (req.body.quota_used !== undefined) {
+      db.prepare('UPDATE client_subscriptions SET status = ?, payment_status = ?, quota_used = ? WHERE id = ?').run(st, paySt, quotaUsed, req.params.id);
+    } else {
+      db.prepare('UPDATE client_subscriptions SET status = ?, payment_status = ? WHERE id = ?').run(st, paySt, req.params.id);
+    }
     audit(req.user.id, `abonnement #${req.params.id} -> ${st}`);
     res.redirect('/admin/indicateurs?ok=1');
   });

@@ -1,5 +1,6 @@
 const { spawn } = require('node:child_process');
 const { mkdtempSync, rmSync } = require('node:fs');
+const { DatabaseSync } = require('node:sqlite');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
@@ -176,9 +177,9 @@ const assert = require('node:assert/strict');
       assert.ok(pid);
       await u1.post(`/configurateur?etape=2&projet=${pid}`, { name: 'Boulangerie Test', sector: 'Artisan', objective: 'Présenter mon entreprise', contact_name: 'Jean', contact_email: 'client@comm.test' });
       await u1.post(`/configurateur?etape=3&projet=${pid}`, { template: 'minimal' });
-      await u1.post(`/configurateur?etape=4&projet=${pid}`, { pages: ['Accueil', 'Services', 'Contact'] });
-      await u1.post(`/configurateur?etape=5&projet=${pid}`, { features: 'Formulaire de contact' });
-      await u1.post(`/configurateur?etape=6&projet=${pid}`, { pack_slug: 'pack-lancement-vitrine', services: ['Accompagnement nom de domaine'] });
+      assert.equal((await u1.post(`/configurateur?etape=4&projet=${pid}`, [['pages', 'Accueil'], ['pages', 'Services'], ['pages', 'Contact']])).status, 302);
+      assert.equal((await u1.post(`/configurateur?etape=5&projet=${pid}`, { features: 'Formulaire de contact' })).status, 302);
+      assert.equal((await u1.post(`/configurateur?etape=6&projet=${pid}`, { pack_slug: 'pack-lancement-vitrine', services: 'Accompagnement nom de domaine' })).status, 302);
       const sent = await u1.post(`/configurateur?etape=7&projet=${pid}`, { name: 'Boulangerie Test', promo_code: 'LANCEMENT10' });
       assert.equal(sent.status, 302);
       const projPage = await u1.get(`/app/projets/${pid}`);
@@ -253,6 +254,46 @@ const assert = require('node:assert/strict');
       assert.ok(mentionsAfter.text.includes('999888777') && mentionsAfter.text.includes('OVHcloud'));
       const compNormal = await anon.get('/comparer');
       assert.ok(compNormal.text.includes('TTC'));
+      assert.ok((await anon.get('/tarifs')).text.includes('TTC'));
+
+      // Vérifier synchronisation bidirectionnelle opt-logo <-> service_logo_simple
+      const sql = new DatabaseSync(dbPath);
+      const logoRow = sql.prepare("SELECT id FROM catalog_offers WHERE code = 'opt-logo'").get();
+      assert.equal((await admin.post(`/admin/catalogue/offre/${logoRow.id}`, {
+        price_ht: '169',
+        estimated_hours: '4.5',
+        direct_cost: '0',
+        other_fixed_cost: '0',
+        validation_status: 'PRÊTE À PUBLIER'
+      })).status, 302);
+      assert.ok((await anon.get('/tarifs')).text.includes('169,00'));
+
+      // Vérifier Pack + options/pages hors pack (jamais sous-facturé à 649 €) et passeport cohérent
+      const pkStep1 = await u1.post('/configurateur?etape=1', { site_type: 'Site vitrine', pack_slug: 'pack-lancement-vitrine' });
+      assert.equal(pkStep1.status, 302);
+      const pkPid = new URL(pkStep1.location, base).searchParams.get('projet');
+      assert.equal((await u1.post(`/configurateur?etape=2&projet=${pkPid}`, { name: 'Pack + Extras', sector: 'Artisan', objective: 'Présenter mon entreprise', contact_name: 'Jean', contact_email: 'client@comm.test' })).status, 302);
+      assert.equal((await u1.post(`/configurateur?etape=3&projet=${pkPid}`, { template: 'minimal' })).status, 302);
+      assert.equal((await u1.post(`/configurateur?etape=4&projet=${pkPid}`, [['pages', 'Accueil'], ['pages', 'Services'], ['pages', 'Contact'], ['pages', 'Blog'], ['pages', 'FAQ']])).status, 302); // +2 pages = +118 €
+      assert.equal((await u1.post(`/configurateur?etape=5&projet=${pkPid}`, [['features', 'Formulaire de contact'], ['features', 'Réservation']])).status, 302); // Réservation +120 €
+      assert.equal((await u1.post(`/configurateur?etape=6&projet=${pkPid}`, [['pack_slug', 'pack-lancement-vitrine'], ['services', 'Accompagnement nom de domaine'], ['services', 'Mise en place hébergement'], ['services', 'Création d’un logo simple']])).status, 302);
+      assert.equal((await u1.post(`/configurateur?etape=7&projet=${pkPid}`, { name: 'Pack + Extras' })).status, 302);
+      const savedExtrasProj = sql.prepare('SELECT price FROM projects WHERE id = ?').get(pkPid);
+      assert.equal(savedExtrasProj.price, 887); // 649 + 118 + 120 = 887 €
+      const pkPassport = await u1.get(`/app/projets/${pkPid}/passeport`);
+      assert.ok(pkPassport.text.includes('887,00 €'));
+
+      // Export RGPD inclut abonnements/dépenses/avis + suppression compte purge ces tables sans orphelin
+      const exportRes = await u1.get('/app/parametres/export');
+      const exportData = JSON.parse(exportRes.text);
+      assert.ok(Array.isArray(exportData.client_subscriptions) && exportData.client_subscriptions.length >= 2);
+      assert.ok(Array.isArray(exportData.project_satisfaction) && exportData.project_satisfaction.length >= 1);
+      assert.ok(Array.isArray(exportData.project_expenses) && exportData.project_expenses.length >= 1);
+      assert.equal((await u1.post('/app/parametres/supprimer-compte', { password: 'Password123!' })).status, 302);
+      assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM client_subscriptions').get().n, 0);
+      assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM project_satisfaction').get().n, 0);
+      assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM project_expenses').get().n, 0);
+      sql.close();
 
       console.log('OK : stratégie commerciale, étude marché 2026, rentabilité TVA, Omnibus promos, blocage perte, résiliation 3 clics, rétractation et conformité vérifiés.');
     } finally {
