@@ -624,7 +624,7 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
       <strong class="estimate-total" id="estimateTotal" aria-live="polite">${est ? (est.quoteOnly ? L.money(est.total) + ' (sur devis)' : L.money(est.total)) : 'Choisissez un type'}</strong>
       <p class="estimate-delay" id="estimateDelay">${est ? 'Délai estimatif : ' + L.esc(est.delayLabel) : 'Délai estimatif : calculé dès l’étape 1'}</p>
       <p class="estimate-count" id="estimateCount">${selectedOpts} option(s) / service(s) sélectionné(s)</p>
-      <details class="estimate-details" open>
+      <details class="estimate-details">
         <summary>Détail indicatif <span>↗</span></summary>
         <ul id="estimateItems">${est ? est.items.map(i => `<li>${L.esc(i.label)} · ${i.quantity} × ${L.money(i.unit)} = ${L.money(i.total)}</li>`).join('') : '<li>Sélectionnez un type de projet à l’étape 1.</li>'}</ul>
         <p>Montants indicatifs modifiables. Coûts externes (domaine, hébergement) non inclus sauf précision.</p>
