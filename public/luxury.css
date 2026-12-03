@@ -160,8 +160,10 @@ html.light .ambient-background {
   background: linear-gradient(180deg, #fafafa 0%, #ededf0 100%) !important;
 }
 
-/* En-tête noir pur */
+/* En-tête noir pur (non collant pour ne jamais gêner le défilement ni masquer le contenu) */
 .site-header {
+  position: relative !important;
+  top: auto !important;
   background: #040406 !important;
   border-bottom: 1.5px solid var(--line) !important;
 }
@@ -886,7 +888,7 @@ html.light .choice-card:has(input:checked) {
   min-width: 0;
 }
 .choice-label { font-size: 0.98rem; font-weight: 700; color: var(--ink); }
-.choice-card small { color: var(--brand) !important; font-size: 0.84rem !important; font-weight: 600; }
+.choice-card small { color: var(--brand) !important; font-size: 0.84rem !important; font-weight: 600; text-align: left !important; margin-left: 0 !important; }
 
 .steps-nav {
   display: flex;
@@ -922,6 +924,30 @@ html.light .choice-card:has(input:checked) {
   background: var(--card-glass) !important;
   border: 1.5px solid rgba(255, 255, 255, 0.35) !important;
   box-shadow: var(--shadow-lift);
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+@media (max-width: 960px) {
+  .wizard-layout {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 18px !important;
+  }
+  .wizard-content { order: 1 !important; width: 100% !important; }
+  .estimate-panel {
+    order: 2 !important;
+    position: static !important;
+    top: auto !important;
+    z-index: auto !important;
+    max-height: none !important;
+    width: 100% !important;
+    display: block !important;
+    padding: 16px !important;
+  }
+  .app-shell { grid-template-columns: 1fr !important; }
+  .app-side { position: static !important; top: auto !important; max-height: none !important; }
 }
 html.light .estimate-panel { border-color: #09090b !important; }
 .estimate-heading, .estimate-total { color: var(--ink) !important; }
@@ -983,6 +1009,9 @@ html.light .offer-price { color: var(--brand) !important; }
   border: 1.5px solid var(--line) !important;
   box-shadow: var(--shadow-card) !important;
   padding: 18px;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
 }
 .app-side > strong { font-size: 1.15rem !important; color: var(--ink); }
 .app-side a, .app-side .nav-link {
@@ -1144,17 +1173,11 @@ main#main-content {
   transform: translate3d(0, var(--swipe-pull, 0px), 0);
   will-change: transform;
 }
-.hero-copy {
-  transform: translate3d(0, calc(var(--scroll-y, 0px) * -0.10 + var(--swipe-shift, 0px) * 0.45), 0);
-}
-.hero-visual-compact {
-  transform: translate3d(0, calc(var(--scroll-y, 0px) * -0.18 + var(--swipe-pull, 0px) * 0.25 + var(--swipe-shift, 0px) * 0.72), 0);
-}
-.hero-quick-topics {
-  transform: translate3d(0, calc(var(--swipe-pull, 0px) * 0.16 + var(--swipe-shift, 0px) * 0.85), 0);
-}
+.hero-copy,
+.hero-visual-compact,
+.hero-quick-topics,
 .pricing-hero-content, .money-scene, .overview-hero, .card, .offer-card {
-  transform: translate3d(0, calc(var(--swipe-shift, 0px) * 0.55), 0);
+  transform: none;
 }
 
 html:not(.swiping-active) main#main-content,
