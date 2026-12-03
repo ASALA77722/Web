@@ -4,6 +4,7 @@ const { db, getPricing } = require('./db');
 const L = require('./lib');
 const V = require('./views');
 const Studio = require('./site-studio-data');
+const CS = require('./commercial-strategy');
 
 const CFG_STEPS = [
   'Type de projet',
@@ -20,6 +21,24 @@ const PACKAGE_TO_TYPE = {
   'site-professionnel': 'Site professionnel',
   'site-ecommerce': 'Site e-commerce',
   'site-sur-mesure': 'Site sur mesure'
+};
+
+const PACK_DEFAULTS = {
+  'pack-lancement-vitrine': {
+    site_type: 'Site vitrine',
+    services: ['Accompagnement nom de domaine', 'Mise en place hébergement', 'Création d’un logo simple'],
+    features: ['Formulaire de contact']
+  },
+  'pack-pro-visibilite': {
+    site_type: 'Site professionnel',
+    services: ['Référencement technique de base', 'Suivi statistique respectueux', 'Aide à la rédaction des textes (par page)'],
+    features: ['Formulaire de contact', 'Demande de devis']
+  },
+  'pack-boutique-demarrage': {
+    site_type: 'Site e-commerce',
+    services: ['Mise en place hébergement', 'Référencement technique de base'],
+    features: ['Boutique', 'Paiement en ligne']
+  }
 };
 
 function draftSecret() {
@@ -56,6 +75,8 @@ function writeGuestDraft(res, draft) {
     contact_json: String(draft.contact_json || '{}'),
     seo: String(draft.seo || '{}'),
     domain: String(draft.domain || '{}'),
+    pack_slug: String(draft.pack_slug || '').slice(0, 80),
+    promo_code: String(draft.promo_code || '').slice(0, 40),
     wizard_step: Number(draft.wizard_step || 1)
   };
   const payload = Buffer.from(JSON.stringify(clean), 'utf8').toString('base64url');
@@ -184,9 +205,11 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
     const seo = Studio.parseJson(P.seo, {});
 
     if (step === 1) {
-      const preType = P.site_type || PACKAGE_TO_TYPE[query.formule] || (L.SITE_TYPES.includes(query.type) ? query.type : '');
+      const packInfo = PACK_DEFAULTS[query.pack] || PACK_DEFAULTS[P.pack_slug];
+      const preType = P.site_type || packInfo?.site_type || PACKAGE_TO_TYPE[query.formule] || (L.SITE_TYPES.includes(query.type) ? query.type : '');
       return `<h2>Étape 1 — Type de projet</h2>
         <p class="muted">Sélectionnez la nature de votre site. Le prix indicatif et le délai estimatif s’ajustent aussitôt, et vous pourrez modifier votre choix plus tard sans rien perdre.</p>
+        ${query.pack && packInfo ? `<div class="alert ok">Pack sélectionné : <strong>${L.esc(query.pack)}</strong> — le format et les options de ce pack sont pré-remplis.<input type="hidden" name="pack_slug" value="${L.esc(query.pack)}"></div>` : ''}
         <div class="choice-grid">
           ${Studio.PROJECT_TYPES.map(t => {
             const est = Studio.estimateWebProject({ site_type: t.id }, pricing);
@@ -375,8 +398,16 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
 
     if (step === 6) {
       const srvs = Studio.getCompatibleOptions(P.site_type, 'service', true);
-      return `<h2>Étape 6 — Services complémentaires (coûts externes transparents)</h2>
-        <p class="muted">Cochez uniquement les services d’accompagnement souhaités. Le nom de domaine et l’hébergement restent facturés directement par vos fournisseurs externes : aucun abonnement caché n’est ajouté.</p>
+      const packs = CS.getPacks(true);
+      return `<h2>Étape 6 — Services complémentaires &amp; packs</h2>
+        <p class="muted">Cochez uniquement les services utiles ou sélectionnez un pack groupé économique. Le nom de domaine et l’hébergement restent facturés directement par vos fournisseurs externes : aucun abonnement caché n’est ajouté.</p>
+        ${packs.length ? `<div class="card">
+          <h3>Packs groupés (optionnel)</h3>
+          <div class="choice-grid">
+            <label class="choice-card"><input type="radio" name="pack_slug" value="" ${!P.pack_slug ? 'checked' : ''}><span class="choice-body"><span class="choice-label">Sélection à la carte (sans pack)</span><small>Uniquement les options cochées ci-dessous.</small></span></label>
+            ${packs.map(pk => `<label class="choice-card"><input type="radio" name="pack_slug" value="${L.esc(pk.slug)}" ${P.pack_slug === pk.slug ? 'checked' : ''}><span class="choice-body"><span class="choice-label">${L.esc(pk.name)} — ${L.money(pk.pack_price_ht)}</span><small>Économie de ${L.money(pk.savingsEur)} (-${pk.savingsPct.toFixed(0)} %) vs ${L.money(pk.separateTotal)} séparément</small></span></label>`).join('')}
+          </div>
+        </div>` : ''}
         <div class="choice-grid">
           ${srvs.map(srv => {
             const price = Studio.getEffectiveOptionPrice(srv, pricing);
@@ -395,15 +426,27 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
 
     if (step === 7) {
       const est = Studio.estimateWebProject(P, pricing);
+      const tax = CS.getTaxConfig();
       const tplObj = templates.find(t => t.slug === P.template);
       const editLink = s => P.id ? `/configurateur?projet=${P.id}&etape=${s}` : `/configurateur?etape=${s}`;
       const missingCore = !P.site_type || !P.sector || !P.objective;
+      const customDetect = CS.detectOutOfCatalogRequirements({ siteType: P.site_type, pagesCount: pages.length, features: feats, services });
+      const activePack = P.pack_slug ? CS.getPacks(true).find(pk => pk.slug === P.pack_slug) : null;
+      const baseHT = activePack ? activePack.pack_price_ht : est.total;
+      const vatAmt = tax.regime === 'normal' ? Math.round(baseHT * tax.vatRate / 100 * 100) / 100 : 0;
+      const totalTTC = Math.round((baseHT + vatAmt) * 100) / 100;
+      const deposit30 = Math.round(totalTTC * 0.3 * 100) / 100;
+      const balance70 = Math.round((totalTTC - deposit30) * 100) / 100;
+      const hasMaint = services.some(s => s.toLowerCase().includes('maintenance'));
+      const maintVal = hasMaint ? Number(pricing.maint_pro || 39) : 0;
+
       return `<h2>Étape 7 — Récapitulatif de votre projet</h2>
         ${missingCore ? `<div class="alert err">Certaines informations de base manquent encore (type de projet, secteur ou objectif). Utilisez les liens « Modifier » ci-dessous avant l’envoi.</div>` : ''}
+        ${customDetect.isOutOfCatalog ? `<div class="alert ok"><strong>Étude personnalisée recommandée :</strong> ${L.esc(customDetect.recommendation)} (${customDetect.reasons.map(L.esc).join(' · ')})</div>` : ''}
         <div class="grid-2">
           <div class="card">
             <div class="type-card-top"><h3>1. Projet &amp; format</h3><a class="btn btn-ghost" href="${editLink(1)}">Modifier</a></div>
-            <p><strong>${L.esc(P.site_type || 'À préciser')}</strong><br>${L.esc(P.name || 'Mon site')}</p>
+            <p><strong>${L.esc(P.site_type || 'À préciser')}</strong><br>${L.esc(P.name || 'Mon site')}${activePack ? `<br><span class="badge">Pack : ${L.esc(activePack.name)}</span>` : ''}</p>
           </div>
           <div class="card">
             <div class="type-card-top"><h3>2. Activité &amp; contact</h3><a class="btn btn-ghost" href="${editLink(2)}">Modifier</a></div>
@@ -432,9 +475,19 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
           <ul class="passport-list">
             ${est.items.map(i => `<li>${L.esc(i.label)} · ${i.quantity} × ${L.money(i.unit)} = <strong>${L.money(i.total)}</strong></li>`).join('')}
           </ul>
-          <p class="price">${est.quoteOnly ? 'Base sur devis : ' : 'Estimation indicative : '}${L.money(est.total)}</p>
+          ${activePack ? `<p class="alert ok">Pack <strong>${L.esc(activePack.name)}</strong> appliqué : base pack ${L.money(activePack.pack_price_ht)} au lieu de ${L.money(activePack.separateTotal)} séparément (économie ${L.money(activePack.savingsEur)}).</p>` : ''}
+          <p class="price">${(est.quoteOnly || customDetect.isOutOfCatalog) ? 'Base sur devis : ' : 'Estimation indicative : '}${L.money(baseHT)}${tax.regime === 'normal' ? ` HT (${L.money(totalTTC)} TTC)` : ' (TVA non applicable)'}</p>
           <p class="estimate-delay">Délai estimatif : <strong>${L.esc(est.delayLabel)}</strong></p>
+          <div class="grid-3">
+            <div><small class="muted">À la commande (après acceptation devis)</small><br><strong>0 € maintenant</strong><br><small>Puis acompte indicatif 30 % : ${L.money(deposit30)}</small></div>
+            <div><small class="muted">Solde à la livraison validée (70 %)</small><br><strong>${L.money(balance70)}</strong></div>
+            <div><small class="muted">Récurrent facultatif</small><br><strong>${maintVal > 0 ? `${L.money(maintVal)} / mois (sur accord)` : '0 € / mois (aucun abonnement)'}</strong></div>
+          </div>
+          <label style="margin-top:14px;">Code promotionnel éventuel (vérifié à l’envoi selon conditions en vigueur)
+            <input name="promo_code" maxlength="40" value="${L.esc(P.promo_code || '')}" placeholder="Ex : code communiqué dans Offres en cours">
+          </label>
           <p class="muted">Cette estimation sert de base de discussion transparente. Aucun paiement n’est demandé lors de l’envoi ; un devis officiel est établi après étude humaine de votre demande. Les frais externes éventuels (nom de domaine, hébergement tiers) restent réglés auprès de vos fournisseurs.</p>
+          <p class="muted"><small>Données personnelles (RGPD) : vos informations servent uniquement à établir votre devis et suivre votre projet. Aucun cookie publicitaire ni revente de données.</small></p>
         </div>
 
         ${!u ? `
@@ -478,7 +531,7 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
       const guestDraft = readGuestDraft(req);
       if (guestDraft && (guestDraft.site_type || guestDraft.sector || guestDraft.name)) {
         const info = db.prepare(
-          "INSERT INTO projects (user_id, name, sector, objective, site_type, pages, template, features, services_json, design_json, contact_json, seo, domain, wizard_step, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'brouillon')"
+          "INSERT INTO projects (user_id, name, sector, objective, site_type, pages, template, features, services_json, design_json, contact_json, seo, domain, pack_slug, wizard_step, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'brouillon')"
         ).run(
           u.id,
           guestDraft.name || 'Mon site internet',
@@ -493,6 +546,7 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
           guestDraft.contact_json || '{}',
           guestDraft.seo || '{}',
           guestDraft.domain || '{}',
+          guestDraft.pack_slug || '',
           guestDraft.wizard_step || 1
         );
         clearGuestDraft(res);
@@ -520,6 +574,19 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
 
     const step = Number(req.query.etape || 1);
     if (!Number.isInteger(step) || step < 1 || step > 7) return res.status(400).send('Étape invalide.');
+    CS.trackEvent('wizard_step_view', '/configurateur', step);
+
+    // Pré-remplissage si ?pack=... fourni sur le configurateur
+    if (req.query.pack && PACK_DEFAULTS[req.query.pack] && !proj?.site_type) {
+      const pkDef = PACK_DEFAULTS[req.query.pack];
+      proj = {
+        ...(proj || {}),
+        pack_slug: req.query.pack,
+        site_type: pkDef.site_type,
+        features: JSON.stringify(pkDef.features || []),
+        services_json: JSON.stringify(pkDef.services || [])
+      };
+    }
 
     if (proj && proj.id && proj.status !== 'brouillon') {
       return page(req, res, 'Projet déjà envoyé', `<section class="wrap narrow studio-section">
@@ -641,6 +708,10 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
         return res.redirect(`/configurateur?etape=1${proj?.id ? '&projet=' + proj.id : ''}&err=1`);
       }
       upd.site_type = b.site_type;
+      if (typeof b.pack_slug === 'string' && PACK_DEFAULTS[b.pack_slug]) {
+        upd.pack_slug = b.pack_slug;
+        upd.services_json = JSON.stringify(PACK_DEFAULTS[b.pack_slug].services || []);
+      }
       // Filtrer d'éventuelles fonctionnalités incompatibles si l'utilisateur change de type de site
       const compatNames = new Set(Studio.getCompatibleOptions(b.site_type, 'feature', true).map(o => o.name));
       const curFeats = Studio.parseJson(proj?.features, []);
@@ -732,6 +803,12 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
         return res.status(400).send('Services invalides.');
       }
       upd.services_json = JSON.stringify([...new Set(services)]);
+      if (b.pack_slug !== undefined) {
+        const cleanPack = String(b.pack_slug || '').trim();
+        const validPacks = new Set(CS.getPacks(true).map(pk => pk.slug));
+        if (cleanPack && !validPacks.has(cleanPack)) return res.status(400).send('Pack invalide.');
+        upd.pack_slug = cleanPack;
+      }
     }
 
     // Visiteur non connecté entre les étapes 1 et 6 : sauvegarde dans le cookie signé HMAC
@@ -773,7 +850,7 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
       u = db.prepare('SELECT * FROM users WHERE id = ?').get(createdUserId);
       // Créer le projet brouillon en base depuis le brouillon cookie pour poursuivre l'envoi
       const infoProj = db.prepare(
-        "INSERT INTO projects (user_id, name, sector, objective, site_type, pages, template, features, services_json, design_json, contact_json, seo, wizard_step, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 7, 'brouillon')"
+        "INSERT INTO projects (user_id, name, sector, objective, site_type, pages, template, features, services_json, design_json, contact_json, seo, pack_slug, wizard_step, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 7, 'brouillon')"
       ).run(
         u.id,
         proj.name || ('Site ' + sName),
@@ -786,7 +863,8 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
         proj.services_json || '[]',
         proj.design_json || '{}',
         proj.contact_json || '{}',
-        proj.seo || '{}'
+        proj.seo || '{}',
+        proj.pack_slug || ''
       );
       proj = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(infoProj.lastInsertRowid, u.id);
       clearGuestDraft(res);
@@ -813,12 +891,37 @@ function registerConfigurator(app, { currentUser, page, msg, audit }) {
           return res.status(400).send('Complétez les étapes 1 et 2 (type de site, activité et objectif) avant d’envoyer votre projet.');
         }
         const estimate = Studio.estimateWebProject(proj, getPricing());
+        const activePack = proj.pack_slug ? CS.getPacks(true).find(pk => pk.slug === proj.pack_slug) : null;
+        let finalPrice = activePack ? activePack.pack_price_ht : estimate.total;
+        let appliedPromo = '';
+        let discountAmt = 0;
+
+        if (typeof b.promo_code === 'string' && b.promo_code.trim()) {
+          const check = CS.validatePromoCode(b.promo_code, finalPrice);
+          if (!check.valid) {
+            db.exec('ROLLBACK');
+            return res.status(400).send(check.error);
+          }
+          appliedPromo = check.promo.code;
+          discountAmt = check.discount;
+          finalPrice = check.finalAmount;
+          db.prepare('UPDATE promotions SET uses_count = uses_count + 1 WHERE id = ?').run(check.promo.id);
+        }
+
+        const snapshotObj = {
+          ...estimate,
+          pack_slug: proj.pack_slug || '',
+          promo_code: appliedPromo,
+          discount_amount: discountAmt,
+          final_total: finalPrice
+        };
         db.prepare(
-          "UPDATE projects SET name = ?, status = 'devis demandé', workflow_stage = 'Demande reçue', price = ?, price_snapshot = ?, estimated_delay = ?, wizard_step = 7, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND status = 'brouillon'"
-        ).run(projectName, estimate.total, JSON.stringify(estimate), estimate.delayLabel, proj.id, u.id);
+          "UPDATE projects SET name = ?, status = 'devis demandé', workflow_stage = 'Demande reçue', price = ?, price_snapshot = ?, estimated_delay = ?, promo_code = ?, discount_amount = ?, wizard_step = 7, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND status = 'brouillon'"
+        ).run(projectName, finalPrice, JSON.stringify(snapshotObj), estimate.delayLabel, appliedPromo, discountAmt, proj.id, u.id);
         db.prepare(
           "INSERT INTO project_messages (project_id, sender_role, sender_name, message) VALUES (?, 'system', 'Système', ?)"
-        ).run(proj.id, `Projet envoyé (${proj.site_type}). Estimation indicative : ${L.money(estimate.total)} · Délai estimatif : ${estimate.delayLabel}.`);
+        ).run(proj.id, `Projet envoyé (${proj.site_type}${activePack ? ' · ' + activePack.name : ''}). Estimation indicative : ${L.money(finalPrice)}${appliedPromo ? ` (code ${appliedPromo} : -${L.money(discountAmt)})` : ''} · Délai estimatif : ${estimate.delayLabel}.`);
+        CS.trackEvent('wizard_submitted', '/configurateur', 7, { site_type: proj.site_type, pack: proj.pack_slug || '', promo: appliedPromo });
         audit(u.id, 'demande de site envoyée');
         db.exec('COMMIT');
         return res.redirect(`/app/projets/${proj.id}?ok=sent`);

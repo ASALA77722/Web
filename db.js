@@ -462,6 +462,190 @@ CREATE TABLE IF NOT EXISTS test_payment_sessions (
   stripe_id TEXT UNIQUE, checkout_url TEXT, status TEXT NOT NULL DEFAULT 'création', created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS test_payment_events (event_id TEXT PRIMARY KEY, offer_id INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+
+// Colonnes additionnelles projets pour promotions/packs & suivi financier
+for (const [column, definition] of Object.entries({
+  promo_code: "TEXT NOT NULL DEFAULT ''",
+  pack_slug: "TEXT NOT NULL DEFAULT ''",
+  discount_amount: 'REAL NOT NULL DEFAULT 0'
+})) {
+  if (!projectColumns.has(column)) db.exec(`ALTER TABLE projects ADD COLUMN ${column} ${definition}`);
+}
+
+// Stratégie commerciale, étude de marché, catalogue unifié, rentabilité, promotions, abonnements & analytique interne
+db.exec(`CREATE TABLE IF NOT EXISTS commercial_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  target_audience TEXT NOT NULL DEFAULT '',
+  pricing_model TEXT NOT NULL DEFAULT 'forfait',
+  tax_mode TEXT NOT NULL DEFAULT 'franchise',
+  vat_rate REAL NOT NULL DEFAULT 0,
+  validation_status TEXT NOT NULL DEFAULT 'À VALIDER',
+  is_public INTEGER NOT NULL DEFAULT 0,
+  differentiation_note TEXT NOT NULL DEFAULT '',
+  acquisition_note TEXT NOT NULL DEFAULT '',
+  last_verified_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS catalog_offers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  category_slug TEXT NOT NULL,
+  name TEXT NOT NULL,
+  tier TEXT NOT NULL DEFAULT 'professionnelle',
+  description TEXT NOT NULL DEFAULT '',
+  pricing_type TEXT NOT NULL DEFAULT 'fixe',
+  price_ht REAL NOT NULL DEFAULT 0,
+  vat_rate REAL NOT NULL DEFAULT 0,
+  recurring_monthly_ht REAL NOT NULL DEFAULT 0,
+  recurring_annual_ht REAL NOT NULL DEFAULT 0,
+  external_costs_note TEXT NOT NULL DEFAULT '',
+  estimated_hours REAL NOT NULL DEFAULT 0,
+  hourly_cost REAL NOT NULL DEFAULT 35,
+  direct_cost REAL NOT NULL DEFAULT 0,
+  other_fixed_cost REAL NOT NULL DEFAULT 0,
+  payment_fee_pct REAL NOT NULL DEFAULT 1.5,
+  payment_fee_fixed REAL NOT NULL DEFAULT 0.25,
+  usage_quota_label TEXT NOT NULL DEFAULT '',
+  conditions TEXT NOT NULL DEFAULT '',
+  cancellation_terms TEXT NOT NULL DEFAULT '',
+  is_recommended INTEGER NOT NULL DEFAULT 0,
+  validation_status TEXT NOT NULL DEFAULT 'À VALIDER',
+  deficit_override INTEGER NOT NULL DEFAULT 0,
+  last_verified_at TEXT NOT NULL DEFAULT (datetime('now')),
+  active INTEGER NOT NULL DEFAULT 1,
+  ord INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS market_benchmarks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category_slug TEXT NOT NULL,
+  competitor_name TEXT NOT NULL,
+  competitor_type TEXT NOT NULL DEFAULT 'direct_saas',
+  official_url TEXT NOT NULL DEFAULT '',
+  service_name TEXT NOT NULL DEFAULT '',
+  price_display TEXT NOT NULL DEFAULT 'Sur devis',
+  tax_basis TEXT NOT NULL DEFAULT 'HT',
+  setup_fees TEXT NOT NULL DEFAULT 'Aucun indiqué',
+  monthly_price TEXT NOT NULL DEFAULT '—',
+  annual_price TEXT NOT NULL DEFAULT '—',
+  extra_fees TEXT NOT NULL DEFAULT '',
+  included_features TEXT NOT NULL DEFAULT '',
+  limitations TEXT NOT NULL DEFAULT '',
+  cancellation_terms TEXT NOT NULL DEFAULT '',
+  delivery_delay TEXT NOT NULL DEFAULT '',
+  guarantees TEXT NOT NULL DEFAULT '',
+  support_level TEXT NOT NULL DEFAULT '',
+  strengths TEXT NOT NULL DEFAULT '',
+  weaknesses TEXT NOT NULL DEFAULT '',
+  source_url TEXT NOT NULL DEFAULT '',
+  checked_date TEXT NOT NULL DEFAULT '2026-12-01',
+  reliability TEXT NOT NULL DEFAULT 'haute',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS price_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL,
+  entity_key TEXT NOT NULL,
+  entity_label TEXT NOT NULL DEFAULT '',
+  old_price REAL NOT NULL DEFAULT 0,
+  new_price REAL NOT NULL DEFAULT 0,
+  admin_user_id INTEGER,
+  admin_email TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS price_history_key ON price_history(entity_type, entity_key, id);
+CREATE TABLE IF NOT EXISTS service_packs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  tagline TEXT NOT NULL DEFAULT '',
+  included_items_json TEXT NOT NULL DEFAULT '[]',
+  pack_price_ht REAL NOT NULL DEFAULT 0,
+  estimated_cost REAL NOT NULL DEFAULT 0,
+  limits_note TEXT NOT NULL DEFAULT '',
+  validation_status TEXT NOT NULL DEFAULT 'À VALIDER',
+  active INTEGER NOT NULL DEFAULT 1,
+  ord INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS promotions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  label TEXT NOT NULL,
+  discount_type TEXT NOT NULL DEFAULT 'percent',
+  discount_value REAL NOT NULL DEFAULT 0,
+  target_scope TEXT NOT NULL DEFAULT 'all',
+  previous_lowest_price_30d REAL NOT NULL DEFAULT 0,
+  min_order_amount REAL NOT NULL DEFAULT 0,
+  valid_from TEXT NOT NULL DEFAULT '2026-12-01',
+  valid_until TEXT NOT NULL DEFAULT '2027-03-31',
+  max_uses INTEGER NOT NULL DEFAULT 100,
+  uses_count INTEGER NOT NULL DEFAULT 0,
+  stackable INTEGER NOT NULL DEFAULT 0,
+  eligibility_note TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS client_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  offer_code TEXT NOT NULL,
+  plan_name TEXT NOT NULL,
+  billing_cycle TEXT NOT NULL DEFAULT 'mensuel',
+  price_ht REAL NOT NULL DEFAULT 0,
+  vat_rate REAL NOT NULL DEFAULT 0,
+  price_ttc REAL NOT NULL DEFAULT 0,
+  quota_limit INTEGER NOT NULL DEFAULT 0,
+  quota_used INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'demande en attente',
+  next_billing_date TEXT NOT NULL DEFAULT '',
+  payment_status TEXT NOT NULL DEFAULT 'paiement hors ligne — non connecté',
+  cancel_reason TEXT NOT NULL DEFAULT '',
+  cancelled_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS client_subscriptions_user ON client_subscriptions(user_id, id);
+CREATE TABLE IF NOT EXISTS project_expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'temps',
+  amount REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS project_expenses_project ON project_expenses(project_id, id);
+CREATE TABLE IF NOT EXISTS project_satisfaction (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  rating INTEGER NOT NULL,
+  comment TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'satisfaction',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS project_satisfaction_project ON project_satisfaction(project_id, id);
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_type TEXT NOT NULL,
+  page_path TEXT NOT NULL DEFAULT '',
+  step INTEGER NOT NULL DEFAULT 0,
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS analytics_events_type ON analytics_events(event_type, created_at);
+CREATE TABLE IF NOT EXISTS legal_checks (
+  check_key TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  source_label TEXT NOT NULL DEFAULT '',
+  source_url TEXT NOT NULL DEFAULT '',
+  requirement TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'À VÉRIFIER',
+  notes TEXT NOT NULL DEFAULT '',
+  checked_at TEXT NOT NULL DEFAULT ''
+);`);
 db.exec('COMMIT');
 } catch (err) {
   try { db.exec('ROLLBACK'); } catch (_) {}

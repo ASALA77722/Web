@@ -73,6 +73,7 @@ function appMotion(path) {
   const icons = {
     '/app': ['browser','layers','checklist'],
     '/app/projets': ['browser','pages','layers'],
+    '/app/abonnement': ['credit','calendar','checklist'],
     '/app/clients': ['users','message','calendar'],
     '/app/reservations': ['calendar','users','checklist'],
     '/app/devis': ['document','credit','send'],
@@ -81,6 +82,10 @@ function appMotion(path) {
     '/app/parametres': ['nodes','users','checklist'],
     '/admin': ['layers','nodes','checklist'],
     '/admin/projets': ['browser','checklist','document'],
+    '/admin/catalogue': ['credit','layers','pages'],
+    '/admin/strategie': ['target','credit','nodes'],
+    '/admin/indicateurs': ['search','checklist','credit'],
+    '/admin/conformite': ['document','checklist','globe'],
     '/admin/tarifs': ['credit','layers','pages'],
     '/admin/modeles': ['palette','layers','browser'],
     '/admin/realisations': ['camera','browser','layers'],
@@ -88,7 +93,7 @@ function appMotion(path) {
   };
   const section = Object.keys(icons).filter(key => key !== '/app' && key !== '/admin' && (path === key || path.startsWith(key + '/'))).sort((a, b) => b.length - a.length)[0];
   const scene = motionScene(icons[path] || icons[section] || ['browser','pages','layers'], 'app-motion');
-  const moneyPage = ['/admin/tarifs', '/app/devis', '/app/factures'].some(prefix => path === prefix || path.startsWith(prefix + '/'));
+  const moneyPage = ['/admin/tarifs', '/admin/catalogue', '/admin/strategie', '/app/devis', '/app/factures', '/app/abonnement'].some(prefix => path === prefix || path.startsWith(prefix + '/'));
   return moneyPage ? scene.replace('</div>', coin('app-coin') + '</div>') : scene;
 }
 
@@ -158,8 +163,8 @@ ${ctaNav}
 <main id="main-content" tabindex="-1">${body}</main>
 <footer class="site-footer"><div class="wrap footer-grid">
 <div><strong>◆ ${esc(brandFull)}</strong><p>${esc(content.creator_bio)}</p></div>
-<div><strong>Création de sites</strong><a href="/">Accueil</a><a href="/configurateur">Créer mon site</a><a href="/realisations">Nos créations</a><a href="/tarifs">Tarifs</a></div>
-<div><strong>Accompagnement</strong><a href="/#fonctionnement">Fonctionnement</a><a href="/faq">FAQ</a><a href="/contact">Contact</a><a href="/app">Espace client</a></div>
+<div><strong>Création de sites</strong><a href="/">Accueil</a><a href="/configurateur">Créer mon site</a><a href="/realisations">Nos créations</a><a href="/tarifs">Tarifs</a><a href="/comparer">Comparateur &amp; marché</a></div>
+<div><strong>Accompagnement</strong><a href="/solutions">Solutions métiers</a><a href="/#fonctionnement">Fonctionnement</a><a href="/faq">FAQ</a><a href="/contact">Contact</a><a href="/app">Espace client</a></div>
 <div><strong>Informations légales</strong><a href="/mentions-legales">Mentions légales</a><a href="/cgv">Conditions générales</a><a href="/politique-confidentialite">Confidentialité</a><a href="/cookies">Cookies</a></div>
 </div><div class="wrap footer-base"><small>© ${new Date().getFullYear()} ${esc(brandFull)} — Création de sites internet sur mesure. Les réalisations présentées sont des démonstrations fictives.</small></div></footer>
 <script src="/app.js"></script>
@@ -308,7 +313,7 @@ function homePage(pricing) {
 <section class="wrap studio-section" aria-labelledby="pricingHomeTitle">
   <div class="section-head">
     <div><span class="section-index">05 / TARIFS INDICATIFS</span><h2 id="pricingHomeTitle">Des repères clairs avant de commencer</h2></div>
-    <a class="btn btn-ghost" href="/tarifs">Voir le détail des formules &amp; options →</a>
+    <div class="cta-row"><a class="btn btn-outline" href="/comparer">Comparer nos offres &amp; le marché</a><a class="btn btn-ghost" href="/tarifs">Voir le détail des formules &amp; options →</a></div>
   </div>
   <p class="muted">${esc(content.pricing_intro)}</p>
   <div class="grid-4 pricing-home-grid">

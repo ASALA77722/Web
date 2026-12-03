@@ -27,9 +27,11 @@ const I18n = require('./i18n');
 const Studio = require('./site-studio-data');
 const SafeUpload = require('./safe-upload');
 const { registerPublicPages } = require('./web-public-pages');
+const { registerCommercialPages } = require('./web-commercial-pages');
 const { registerConfigurator } = require('./web-configurator');
 const { registerClientPortal } = require('./web-client-portal');
 const { registerAdminStudio } = require('./web-admin-studio');
+const CS = require('./commercial-strategy');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -133,6 +135,7 @@ function appPage(req, res, title, body, opts = {}) {
   const clientLinks = [
     ['/app', 'Tableau de bord'],
     ['/app/projets', 'Mes projets de site'],
+    ['/app/abonnement', 'Abonnements & quotas'],
     ['/configurateur', 'Nouveau projet'],
     ['/app/support', 'Messages & contact'],
     ['/app/parametres', 'Mon compte']
@@ -140,6 +143,10 @@ function appPage(req, res, title, body, opts = {}) {
   const adminLinks = [
     ['/admin', 'Vue d’ensemble'],
     ['/admin/projets', 'Demandes & projets'],
+    ['/admin/catalogue', 'Catalogue & promos'],
+    ['/admin/strategie', 'Marché & rentabilité'],
+    ['/admin/indicateurs', 'Alertes & KPIs'],
+    ['/admin/conformite', 'TVA & légal'],
     ['/admin/tarifs', 'Tarifs & options'],
     ['/admin/modeles', 'Modèles & styles'],
     ['/admin/realisations', 'Portfolio démo'],
@@ -183,6 +190,7 @@ app.get('/preferences', (req, res) => {
 app.get('/', (req, res) => page(req, res, 'Accueil', V.homePage(getPricing()), { active: 'accueil' }));
 app.get('/fonctionnalites', (req, res) => page(req, res, 'Fonctionnalités', V.featuresPage()));
 registerPublicPages(app, { page, msg });
+registerCommercialPages(app, { page });
 
 app.get('/choisir', (req, res) => {
   const raw = req.query.budget;
@@ -245,14 +253,64 @@ app.post('/contact', rateLimit, (req, res) => {
   db.prepare("INSERT INTO support_tickets (user_id, category, subject, message) VALUES (0, 'autre', ?, ?)").run('Contact site : ' + name.trim(), message.trim() + ' — contact : ' + email);
   res.redirect('/contact?ok=1');
 });
-app.get('/cgv', (req, res) => page(req, res, 'Conditions générales', V.legalPage('Conditions générales', '<p>Les services sont fournis tels quels. Les tarifs de départ sont des estimations indicatives validées par devis personnalisé avant tout démarrage de prestation.</p><p>Ce document est un modèle à faire valider par un professionnel du droit avant exploitation commerciale.</p>')));
-app.get('/politique-confidentialite', (req, res) => page(req, res, 'Confidentialité', V.legalPage('Politique de confidentialité', '<p>Nous collectons uniquement les données nécessaires au fonctionnement du service (compte, projets, devis, fichiers déposés). Les mots de passe sont hachés et jamais stockés en clair. Vous pouvez télécharger une copie JSON de vos données depuis votre compte.</p><p>Ce document est un modèle à faire valider avant exploitation commerciale.</p>')));
-app.get('/mentions-legales', (req, res) => page(req, res, 'Mentions légales', V.legalPage('Mentions légales', '<p>Éditeur : AtelierWeb — Création de sites internet sur mesure (à compléter : raison sociale, adresse, SIRET, contact). Hébergement : à compléter selon votre hébergeur.</p>')));
-app.get('/cookies', (req, res) => page(req, res, 'Cookies', V.legalPage('Gestion des cookies', '<p>Ce site utilise un cookie de session strictement nécessaire à la connexion et un cookie de brouillon pour sauvegarder votre configuration en cours. Aucun cookie publicitaire n’est déposé.</p>')));
+app.get('/cgv', (req, res) => {
+  const leg = CS.getLegalConfig();
+  const tax = CS.getTaxConfig();
+  const content = Studio.getSiteContent();
+  const vatLine = tax.regime === 'franchise'
+    ? 'TVA non applicable, art. L. 223 et s. du CIBS / art. 293 B du CGI (franchise en base).'
+    : `TVA française applicable au taux en vigueur (${tax.vatRate} %) : les montants HT et TTC sont détaillés sur chaque devis et facture.`;
+  const html = `
+    <p><strong>Modèle de Conditions Générales de Vente &amp; de Prestation de Services (France — 2026)</strong> — À faire valider par un professionnel du droit avant exploitation commerciale.</p>
+    <h2>1. Éditeur &amp; Champ d’application</h2>
+    <p>${L.esc(leg.legal_company_name || content.brand_name || 'AtelierWeb')} (${L.esc(leg.legal_form || 'À compléter')}) · SIREN/SIRET : <strong>${L.esc(leg.legal_siren || '[À COMPLÉTER]')}</strong> · Contact : ${L.esc(content.contact_email || '')}.</p>
+    <h2>2. Devis préalable &amp; Prix</h2>
+    <p>Les tarifs présentés sur le site sont des repères indicatifs en euros. Toute commande fait l’objet d’un devis détaillé gratuit précisant le périmètre, les délais indicatifs, l’échéancier (ex. acompte 30 % à l’acceptation, solde 70 % à la livraison validée) et les frais tiers éventuels (domaine, hébergement, Stripe). ${L.esc(vatLine)}</p>
+    <h2>3. Promotions &amp; Packs</h2>
+    <p>Toute annonce de réduction de prix mentionne le prix le plus bas pratiqué au cours des 30 jours précédant l’offre (art. L. 112-1-1 du Code de la consommation).</p>
+    <h2>4. Droit de rétractation (clients consommateurs — 14 jours)</h2>
+    <p>Conformément aux articles L. 221-18 et suivants du Code de la consommation, le consommateur dispose d’un délai de 14 jours calendaires pour exercer son droit de rétractation sans motif, via son espace client (bouton « renoncer au contrat ici ») ou par écrit, sauf demande expresse d’exécution immédiate avant fin du délai avec renonciation expresse pour prestations déjà pleinement exécutées.</p>
+    <h2>5. Abonnements, reconduction &amp; résiliation en 3 clics</h2>
+    <p>Les abonnements facultatifs de maintenance ou d’outils sont résiliables gratuitement en ligne en 3 clics depuis <code>/app/abonnement</code> (art. L. 215-1-1 et D. 215-1 à D. 215-3 du Code de la consommation). Conformément à l’art. L. 215-1, un rappel est adressé entre 3 mois et 1 mois avant toute reconduction annuelle tacite.</p>
+    <h2>6. Médiation de la consommation (art. L. 612-1 C. conso)</h2>
+    <p>Médiateur désigné : <strong>${L.esc(leg.legal_mediator_name || '[À COMPLÉTER — adhésion médiateur requise avant vente aux particuliers]')}</strong> ${leg.legal_mediator_url ? `(${L.esc(leg.legal_mediator_url)})` : ''}.</p>
+  `;
+  page(req, res, 'Conditions générales', V.legalPage('Conditions générales de vente', html));
+});
+app.get('/politique-confidentialite', (req, res) => {
+  const leg = CS.getLegalConfig();
+  const content = Studio.getSiteContent();
+  page(req, res, 'Confidentialité', V.legalPage('Politique de confidentialité (RGPD / CNIL)', `
+    <p>Responsable de traitement : <strong>${L.esc(leg.legal_company_name || content.brand_name || 'AtelierWeb')}</strong> (${L.esc(content.contact_email || '')}).</p>
+    <p>Nous collectons uniquement les données nécessaires au traitement de vos demandes de devis, au suivi des projets, à la facturation et à la sécurité du compte. Les mots de passe sont hachés et jamais stockés en clair. Aucune donnée n’est vendue ni transmise à des régies publicitaires.</p>
+    <p><strong>Vos droits :</strong> vous pouvez à tout moment télécharger une copie JSON de l’ensemble de vos données ou supprimer votre compte depuis <code>/app/parametres</code> (articles 15 à 21 du RGPD).</p>
+    <p>Ce document est un modèle opérationnel à relire avant exploitation commerciale.</p>
+  `));
+});
+app.get('/mentions-legales', (req, res) => {
+  const leg = CS.getLegalConfig();
+  const content = Studio.getSiteContent();
+  page(req, res, 'Mentions légales', V.legalPage('Mentions légales (LCEN / Service-Public 2026)', `
+    <h2>Éditeur du site</h2>
+    <p><strong>Raison sociale / Nom :</strong> ${L.esc(leg.legal_company_name || '[À COMPLÉTER]')}<br>
+    <strong>Statut juridique :</strong> ${L.esc(leg.legal_form || '[À COMPLÉTER]')}<br>
+    <strong>SIREN / SIRET :</strong> ${L.esc(leg.legal_siren || '[À COMPLÉTER — obligatoire avant mise en ligne]')}<br>
+    <strong>Immatriculation (RNE / RCS / RM) :</strong> ${L.esc(leg.legal_rcs_rne || '[À COMPLÉTER]')}<br>
+    <strong>Adresse professionnelle :</strong> ${L.esc(leg.legal_address || '[À COMPLÉTER]')}<br>
+    <strong>Contact :</strong> ${L.esc(content.contact_email || '')} · ${L.esc(content.contact_phone || '')}</p>
+    <h2>Hébergement</h2>
+    <p><strong>Hébergeur :</strong> ${L.esc(leg.legal_host_name || '[À COMPLÉTER — nom de votre hébergeur]')}<br>
+    <strong>Adresse :</strong> ${L.esc(leg.legal_host_address || '[À COMPLÉTER]')}<br>
+    <strong>Téléphone :</strong> ${L.esc(leg.legal_host_phone || '[À COMPLÉTER]')}</p>
+    <p class="muted"><small>Champs administrables dans Administration → TVA &amp; légal. Aucune donnée fictive n’est générée.</small></p>
+  `));
+});
+app.get('/cookies', (req, res) => page(req, res, 'Cookies', V.legalPage('Gestion des cookies (CNIL)', '<p>Ce site utilise uniquement des traceurs techniques strictement nécessaires au fonctionnement du service (cookie de session chiffré <code>sid</code>, préférences d’accessibilité, et cookie de brouillon configurateur <code>cfg_draft</code> signé HMAC). Aucun cookie publicitaire, traceur marketing ou statistique tiers n’est déposé : aucun bandeau de consentement publicitaire n’est requis tant qu’aucun traceur tiers non essentiel n’est activé.</p>')));
 app.get('/sitemap.xml', (req, res) => {
   const base = process.env.BASE_URL || ('http://localhost:' + PORT);
   const demos = Studio.getPortfolio(true).map(d => '/realisations/' + encodeURIComponent(d.slug));
-  const urls = ['/', '/realisations', '/tarifs', '/choisir', '/fonctionnement', '/configurateur', '/faq', '/contact', ...demos];
+  const sectors = L.SECTORS.map(s => '/solutions/' + encodeURIComponent(s));
+  const urls = ['/', '/realisations', '/tarifs', '/comparer', '/choisir', '/solutions', '/fonctionnement', '/configurateur', '/faq', '/contact', ...demos, ...sectors];
   res.set('Content-Type', 'application/xml');
   res.send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(u => `<url><loc>${base}${u}</loc></url>`).join('')}</urlset>`);
 });
@@ -1304,20 +1362,147 @@ app.get('/app/documents/:id/telecharger', requireAuth, (req, res) => {
   res.set('Content-Disposition', `attachment; filename="${encodeURIComponent(d.name)}.txt"`);
   res.send(d.content);
 });
-// Abonnement / crédits / commandes
+// Abonnement / crédits / quotas / résiliation 3 clics / rétractation 14 jours
 app.get('/app/abonnement', requireAuth, (req, res) => {
   const p = getPricing();
+  const tax = CS.getTaxConfig();
+  const legal = CS.getLegalConfig();
   const mine = db.prepare('SELECT * FROM purchases WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-  appPage(req, res, 'Abonnement', `<h1>Abonnement & crédits</h1><p>Offre actuelle : <strong>${L.esc(req.user.plan)}</strong> · Crédits : <strong>${req.user.credits}</strong></p>
-  <p class="muted">Paiement en ligne : non intégré ; souscriptions et achats indisponibles.</p>
-  <div class="grid-3">
-  ${[['Starter', p.plan_starter, 'plan'], ['Pro', p.plan_pro, 'plan'], ['Business', p.plan_business, 'plan']].map(x => `<div class="card"><h3>${x[0]}</h3><div class="price">${L.money(x[1])}/mois</div><form method="POST" action="/app/abonnement/souscrire"><input type="hidden" name="plan" value="${x[0].toLowerCase()}"><span class="muted">Souscription indisponible</span></form></div>`).join('')}
-  ${[['100 crédits', p.credits_100, 100], ['300 crédits', p.credits_300, 300], ['1 000 crédits', p.credits_1000, 1000]].map(x => `<div class="card"><h3>${x[0]}</h3><div class="price">${L.money(x[1])}</div><form method="POST" action="/app/abonnement/credits"><input type="hidden" name="pack" value="${x[2]}"><input type="hidden" name="price" value="${x[1]}"><span class="muted">Achat indisponible</span></form></div>`).join('')}
-  ${[['Maintenance essentielle', p.maint_essentielle], ['Maintenance professionnelle', p.maint_pro], ['Maintenance premium', p.maint_premium]].map(x => `<div class="card"><h3>${x[0]}</h3><div class="price">${L.money(x[1])}/mois</div><form method="POST" action="/app/abonnement/maintenance"><input type="hidden" name="label" value="${x[0]}"><input type="hidden" name="price" value="${x[1]}"><span class="muted">Souscription indisponible</span></form></div>`).join('')}
+  const subs = db.prepare('SELECT * FROM client_subscriptions WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const maintOffers = CS.getOffers('maintenance-hebergement', false).filter(o => o.active && o.validation_status !== 'DÉSACTIVÉE');
+  const invoices = db.prepare('SELECT * FROM invoices WHERE user_id = ? ORDER BY id DESC LIMIT 10').all(req.user.id);
+
+  appPage(req, res, 'Abonnement', `
+  <h1>Abonnements, quotas &amp; résiliation</h1>
+  <p>Formule compte actuelle : <strong>${L.esc(req.user.plan)}</strong> · Crédits outils locaux disponibles : <strong>${req.user.credits}</strong> · Régime TVA : <strong>${L.esc(tax.label)}</strong>.</p>
+  ${req.query.ok ? msg('Votre demande / mise à jour d’abonnement a été enregistrée.') : ''}
+  <div class="pricing-notice" role="note">
+    <span>ℹ</span>
+    <p><strong>Paiement en ligne automatique :</strong> non connecté actuellement (aucun prélèvement automatique par carte). Vous pouvez néanmoins enregistrer une demande de mise en place, simuler mensuel vs annuel, exercer votre droit de rétractation 14 j. ou résilier en ligne en 3 clics.</p>
   </div>
-  <h2>Mes achats</h2>${mine.map(m => `<div class="card"><p>${L.esc(m.label)} · ${L.money(m.amount)} · ${L.esc(m.status)} · ${L.esc(m.created_at)}</p></div>`).join('') || '<p>Aucun achat.</p>'}
-  <h2>Parrainage</h2><p>Votre lien : <code>${process.env.BASE_URL || ''}/inscription?parrain=${req.user.id}</code> — programme non opérationnel ; aucune récompense automatique.</p>`);
+
+  <h2>1. Mes abonnements &amp; quotas suivis (${subs.length})</h2>
+  ${subs.length ? subs.map(s => {
+    const pct = s.quota_limit > 0 ? Math.min(100, Math.round((s.quota_used / s.quota_limit) * 100)) : 0;
+    const isCancelable = ['actif', 'demande en attente', 'impayé'].includes(s.status);
+    return `<article class="card">
+      <div class="type-card-top">
+        <div><strong>${L.esc(s.plan_name)}</strong> (${L.esc(s.billing_cycle)})</div>
+        <span class="badge">${L.esc(s.status)}</span>
+      </div>
+      <p>Tarif : <strong>${L.money(s.price_ttc)}</strong> (${L.money(s.price_ht)} HT, TVA ${s.vat_rate}%) · Prochaine échéance : <strong>${L.esc(s.next_billing_date || 'À fixer après activation')}</strong></p>
+      <p class="muted">Statut règlement : ${L.esc(s.payment_status)}</p>
+      ${s.quota_limit > 0 ? `<p>Quota utilisé ce cycle : <strong>${s.quota_used} / ${s.quota_limit}</strong> (${pct}%)</p><progress value="${s.quota_used}" max="${s.quota_limit}" style="width:100%"></progress>` : ''}
+      ${isCancelable ? `
+      <div class="cta-row" style="margin-top:12px;">
+        <a class="btn btn-outline" href="/app/abonnement/${s.id}/resilier">Résilier cet abonnement (3 clics — art. L. 215-1-1)</a>
+        <form method="POST" action="/app/abonnement/${s.id}/retractation">
+          <button class="btn btn-ghost" type="submit">Renoncer au contrat ici (14 jours — art. L. 221-18)</button>
+        </form>
+      </div>` : `<p class="muted">${s.cancelled_at ? `Clôturé le ${L.esc(s.cancelled_at)}` : ''} ${s.cancel_reason ? `· Motif : ${L.esc(s.cancel_reason)}` : ''}</p>`}
+    </article>`;
+  }).join('') : '<p class="muted">Aucun abonnement maintenance ou outil actif sur votre compte.</p>'}
+
+  <h2>2. Formules de maintenance &amp; suivi (mensuel vs annuel -16,7 %)</h2>
+  <div class="grid-3">
+    ${maintOffers.map(m => {
+      const fin = CS.computeFinancialSheet(m, tax);
+      const ann = fin.annualCalc;
+      return `<article class="card">
+        <h3>${L.esc(m.name)}</h3>
+        <div class="price">${L.money(fin.priceTTC)} <small>/ mois</small></div>
+        ${ann ? `<p class="muted">Annuel : <strong>${L.money(ann.annualTTC)} / an</strong> (économie ${L.money(ann.savingEur)}, soit -${ann.savingPct.toFixed(1)} %)</p>` : ''}
+        <p>${L.esc(m.description)}</p>
+        <p class="muted"><strong>${L.esc(m.usage_quota_label)}</strong></p>
+        <form method="POST" action="/app/abonnement/demande">
+          <input type="hidden" name="offer_code" value="${L.esc(m.code)}">
+          <label>Cycle souhaité
+            <select name="billing_cycle">
+              <option value="mensuel">Mensuel (${L.money(fin.priceTTC)}/mois · sans engagement)</option>
+              ${ann ? `<option value="annuel">Annuel (${L.money(ann.annualTTC)}/an · 2 mois offerts)</option>` : ''}
+            </select>
+          </label>
+          <button class="btn btn-outline" type="submit">Demander cette formule (activation manuelle)</button>
+        </form>
+      </article>`;
+    }).join('')}
+  </div>
+
+  <h2>3. Outils &amp; crédits (paiement instantané non connecté)</h2>
+  <div class="grid-3">
+  ${[['Starter', p.plan_starter, '100 crédits/mois'], ['Pro', p.plan_pro, '300 crédits/mois'], ['Business', p.plan_business, '1 000 crédits/mois']].map(x => `<div class="card"><h3>${x[0]}</h3><div class="price">${L.money(x[1])}/mois</div><p class="muted">Quota : ${x[2]}</p><span class="muted">Achat instantané indisponible (paiement non connecté)</span></div>`).join('')}
+  </div>
+
+  <h2>4. Factures récentes &amp; historique des achats</h2>
+  ${invoices.map(inv => `<div class="card"><p><strong>${L.esc(inv.title || inv.number)}</strong> · ${L.money(inv.total)} · ${L.esc(inv.status)} — <a href="/app/factures/${inv.id}/apercu">Voir</a></p></div>`).join('') || ''}
+  ${mine.map(m => `<div class="card"><p>${L.esc(m.label)} · ${L.money(m.amount)} · ${L.esc(m.status)} · ${L.esc(m.created_at)}</p></div>`).join('') || '<p class="muted">Aucun achat enregistré.</p>'}
+
+  <h2>5. Parrainage</h2>
+  <p>Votre lien : <code>${process.env.BASE_URL || ''}/inscription?parrain=${req.user.id}</code> — ${legal.referral_enabled ? `programme actif sous plafond mensuel (${L.money(legal.referral_budget_cap)}, commande min. ${L.money(legal.referral_min_order)})` : 'programme désactivé par l’administrateur ; aucune récompense automatique.'}</p>`);
 });
+
+app.post('/app/abonnement/demande', requireAuth, (req, res) => {
+  const code = String(req.body.offer_code || '').trim();
+  const cycle = req.body.billing_cycle === 'annuel' ? 'annuel' : 'mensuel';
+  const offer = db.prepare('SELECT * FROM catalog_offers WHERE code = ?').get(code);
+  if (!offer) return res.status(404).send('Formule introuvable.');
+  const tax = CS.getTaxConfig();
+  const fin = CS.computeFinancialSheet(offer, tax);
+  const priceHT = cycle === 'annuel' && offer.recurring_annual_ht > 0 ? offer.recurring_annual_ht : (offer.recurring_monthly_ht || offer.price_ht);
+  const priceTTC = Math.round(priceHT * (1 + fin.vatRate / 100) * 100) / 100;
+  const quotaLimit = code === 'maint-essentielle' ? 30 : code === 'maint-pro' ? 90 : code === 'maint-premium' ? 210 : 100;
+  const nextDate = new Date(Date.now() + (cycle === 'annuel' ? 365 : 30) * 86400000).toISOString().slice(0, 10);
+
+  db.prepare(
+    "INSERT INTO client_subscriptions (user_id, offer_code, plan_name, billing_cycle, price_ht, vat_rate, price_ttc, quota_limit, quota_used, status, next_billing_date, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'demande en attente', ?, 'paiement hors ligne — validation admin requise')"
+  ).run(req.user.id, offer.code, offer.name, cycle, priceHT, fin.vatRate, priceTTC, quotaLimit, nextDate);
+  db.prepare("INSERT INTO support_tickets (user_id, category, subject, message) VALUES (?, 'abonnement', ?, ?)").run(
+    req.user.id,
+    `Demande abonnement : ${offer.name} (${cycle})`,
+    `Le client demande l’activation manuelle de ${offer.name} en cycle ${cycle} (${L.money(priceTTC)}).`
+  );
+  audit(req.user.id, `demande abonnement ${offer.code} (${cycle})`);
+  res.redirect('/app/abonnement?ok=1');
+});
+
+app.get('/app/abonnement/:id/resilier', requireAuth, (req, res) => {
+  const sub = db.prepare('SELECT * FROM client_subscriptions WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!sub) return res.status(404).send('Abonnement introuvable.');
+  appPage(req, res, 'Résilier mon abonnement', `
+    <p><a href="/app/abonnement">← Retour à mes abonnements</a></p>
+    <h1>Confirmer la résiliation en ligne (art. L. 215-1-1 C. conso)</h1>
+    <div class="card">
+      <p>Formule concernée : <strong>${L.esc(sub.plan_name)}</strong> (${L.esc(sub.billing_cycle)} · ${L.money(sub.price_ttc)})</p>
+      <p class="muted">Aucun justificatif complexe exigé, aucuns frais de résiliation. La prise d’effet est immédiate sur votre suivi (ou fin de période déjà réglée).</p>
+      <form method="POST" action="/app/abonnement/${sub.id}/resilier">
+        <label>Motif facultatif<input name="cancel_reason" maxlength="200" placeholder="Optionnel (ex : projet terminé, coût...)"></label>
+        <div class="cta-row">
+          <button class="btn btn-danger" type="submit">Confirmer définitivement la résiliation</button>
+          <a class="btn btn-outline" href="/app/abonnement">Annuler</a>
+        </div>
+      </form>
+    </div>`);
+});
+
+app.post('/app/abonnement/:id/resilier', requireAuth, (req, res) => {
+  const sub = db.prepare('SELECT * FROM client_subscriptions WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!sub) return res.status(404).send('Abonnement introuvable.');
+  const reason = String(req.body.cancel_reason || 'Résiliation client en ligne').trim().slice(0, 200);
+  db.prepare("UPDATE client_subscriptions SET status = 'résilié', cancel_reason = ?, cancelled_at = datetime('now') WHERE id = ? AND user_id = ?")
+    .run(reason, sub.id, req.user.id);
+  audit(req.user.id, `résiliation abonnement #${sub.id}`);
+  res.redirect('/app/abonnement?ok=1');
+});
+
+app.post('/app/abonnement/:id/retractation', requireAuth, (req, res) => {
+  const sub = db.prepare('SELECT * FROM client_subscriptions WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!sub) return res.status(404).send('Abonnement introuvable.');
+  db.prepare("UPDATE client_subscriptions SET status = 'rétracté', cancel_reason = 'Rétractation en ligne (art. L. 221-18 — 14 jours)', cancelled_at = datetime('now') WHERE id = ? AND user_id = ?")
+    .run(sub.id, req.user.id);
+  audit(req.user.id, `rétractation abonnement #${sub.id}`);
+  res.redirect('/app/abonnement?ok=1');
+});
+
 app.post(['/app/abonnement/souscrire', '/app/abonnement/credits', '/app/abonnement/maintenance'], requireAuth, (req, res) => res.status(503).send('Offres payantes indisponibles : paiement et prestations non configurés.'));
 app.get('/app/commandes', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM purchases WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
@@ -1546,7 +1731,7 @@ app.post('/admin/tarifs', requireAdmin, (req, res) => {
   const keys = Object.keys(getPricing());
   for (const k of keys) { const v = req.body[k]; if (typeof v !== 'string' || !v.trim() || !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 1000000 || (k.startsWith('commission_') && Number(v) > 100)) return res.status(400).send('Tarifs invalides : saisissez des valeurs de 0 à 1 000 000 (commissions de 0 à 100 %).'); }
   db.exec('BEGIN IMMEDIATE');
-  try { for (const k of keys) setPricing(k, req.body[k]); Studio.syncPricingToCatalog(getPricing()); audit(req.user.id, 'tarifs modifiés'); db.exec('COMMIT'); }
+  try { for (const k of keys) setPricing(k, req.body[k]); const updated = getPricing(); Studio.syncPricingToCatalog(updated); CS.syncPricingToCommercialCatalog(updated, req.user, 'Mise à jour grille technique'); audit(req.user.id, 'tarifs modifiés'); db.exec('COMMIT'); }
   catch (err) { db.exec('ROLLBACK'); throw err; }
   res.redirect('/admin/tarifs?ok=1');
 });

@@ -8,6 +8,7 @@ const Payments = require('./payments');
 const Passport = require('./project-passport');
 const Studio = require('./site-studio-data');
 const SafeUpload = require('./safe-upload');
+const CS = require('./commercial-strategy');
 
 function safeExternalUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -96,8 +97,9 @@ function registerClientPortal(app, { requireAuth, appPage, msg, audit }) {
         <h2>Votre suivi au même endroit</h2>
         <div class="quick-guide-grid">
           <a class="quick-guide-card" href="/app/projets"><strong>Mes projets de sites</strong><span>Suivi en 8 étapes, devis, envoi de textes/images et aperçus.</span></a>
+          <a class="quick-guide-card" href="/app/abonnement"><strong>Abonnements, quotas &amp; résiliation</strong><span>Gérer vos formules de maintenance, quotas, changement d’offre ou résiliation en 3 clics.</span></a>
           <a class="quick-guide-card" href="/configurateur"><strong>Configurer un nouveau site</strong><span>Parcours en 7 étapes modifiables avec chiffrage indicatif.</span></a>
-          <a class="quick-guide-card" href="/app/support"><strong>Assistance &amp; questions</strong><span>Échanger avec le créateur à propos d’un projet ou d’un besoin.</span></a>
+          <a class="quick-guide-card" href="/app/support"><strong>Assistance &amp; réclamations</strong><span>Échanger avec le créateur, suivre un ticket ou exercer une demande commerciale.</span></a>
           <a class="quick-guide-card" href="/app/parametres"><strong>Mon compte &amp; données</strong><span>Informations personnelles, export JSON et confidentialité.</span></a>
         </div>
       </section>`;
@@ -157,6 +159,10 @@ function registerClientPortal(app, { requireAuth, appPage, msg, audit }) {
     const pages = Studio.parseJson(p.pages, []);
     const feats = Studio.parseJson(p.features, []);
     const services = Studio.parseJson(p.services_json, []);
+    const orderFin = CS.getOrderFinancialSheet(p.id);
+    const curParam = ['EUR', 'USD', 'GBP', 'CHF'].includes(req.query.devise) ? req.query.devise : 'EUR';
+    const curConv = CS.convertIndicativeCurrency(orderFin?.quotedTotal || p.price || 0, curParam);
+    const reviews = db.prepare('SELECT * FROM project_satisfaction WHERE project_id = ? AND user_id = ? ORDER BY id DESC').all(p.id, req.user.id);
 
     const notices = {
       sent: 'Votre projet a été envoyé avec succès ! Vous pouvez suivre ici chaque étape jusqu’à la livraison.',
@@ -164,7 +170,8 @@ function registerClientPortal(app, { requireAuth, appPage, msg, audit }) {
       quote_refused: 'Réponse enregistrée. Vous pouvez préciser vos remarques dans les messages ci-dessous.',
       asset_saved: 'Contenu enregistré et transmis au créateur.',
       revision_saved: 'Demande de modification enregistrée.',
-      message_sent: 'Message envoyé au créateur.'
+      message_sent: 'Message envoyé au créateur.',
+      review_saved: 'Merci ! Votre retour / demande a bien été enregistré.'
     };
     const noticeHtml = notices[req.query.ok] ? msg(notices[req.query.ok]) : (req.query.err ? msg(String(req.query.err), false) : '');
 
@@ -315,7 +322,14 @@ function registerClientPortal(app, { requireAuth, appPage, msg, audit }) {
 
       <section class="card" id="factures">
         <span class="section-index">05 / FACTURES &amp; RÈGLEMENT</span>
-        <h2>Factures associées</h2>
+        <h2>Factures &amp; situation financière du projet</h2>
+        <div class="grid-3">
+          <div><small class="muted">Total devis / référence (EUR)</small><br><strong>${L.money(orderFin?.quotedTotal || 0)}</strong></div>
+          <div><small class="muted">Déjà réglé</small><br><strong>${L.money(orderFin?.paidTotal || 0)}</strong></div>
+          <div><small class="muted">Reste à régler</small><br><strong>${L.money(orderFin?.remainingDue || 0)}</strong></div>
+        </div>
+        <p class="muted"><small>Affichage devise : ${curParam === 'EUR' ? L.esc(curConv.note) : `${curConv.displayAmount.toFixed(2)} ${L.esc(curConv.displaySymbol)} — ${L.esc(curConv.note)}`}</small>
+          ${curParam === 'EUR' ? `<a href="?devise=USD#factures">Voir repère USD</a> · <a href="?devise=GBP#factures">GBP</a> · <a href="?devise=CHF#factures">CHF</a>` : `<a href="?devise=EUR#factures">Revenir en EUR</a>`}</p>
         ${projectInvoices.length ? projectInvoices.map(inv => `<div class="card">
           <div class="type-card-top"><strong>${L.esc(inv.title || inv.number || 'Facture #' + inv.id)}</strong><span class="badge">${L.esc(inv.status)}</span></div>
           <p>Montant : <strong>${L.money(inv.total)}</strong> · Réglé : ${L.money(inv.paid || 0)}</p>
@@ -337,11 +351,41 @@ function registerClientPortal(app, { requireAuth, appPage, msg, audit }) {
         </form>
       </section>
 
+      <section class="card" id="avis">
+        <span class="section-index">07 / SATISFACTION, RÉCLAMATION &amp; REMBOURSEMENT</span>
+        <h2>Votre retour d’expérience ou réclamation</h2>
+        <p class="muted">Donnez une note réelle sur le suivi ou ouvrez une réclamation / demande de remboursement examinée directement par l’administrateur.</p>
+        <form method="POST" action="/app/projets/${p.id}/avis">
+          <div class="grid-2">
+            <label>Nature du retour
+              <select name="kind">
+                <option value="satisfaction">Avis de satisfaction sur le suivi</option>
+                <option value="reclamation">Réclamation commerciale / qualité</option>
+                <option value="remboursement">Demande d’avoir ou remboursement</option>
+              </select>
+            </label>
+            <label>Note globale (1 à 5)
+              <select name="rating">
+                <option value="5">5 / 5 — Très satisfait</option>
+                <option value="4">4 / 5 — Satisfait</option>
+                <option value="3">3 / 5 — Correct</option>
+                <option value="2">2 / 5 — Déçu</option>
+                <option value="1">1 / 5 — Insatisfait</option>
+              </select>
+            </label>
+          </div>
+          <label>Commentaire ou détail de votre demande<textarea name="comment" rows="3" maxlength="2000" required placeholder="Votre retour honnête ou motif précis de réclamation..."></textarea></label>
+          <button class="btn btn-outline" type="submit">Enregistrer mon retour</button>
+        </form>
+        ${reviews.length ? reviews.map(rv => `<div class="card"><span class="badge">${L.esc(rv.kind)} · ${rv.rating}/5</span><p>${L.esc(rv.comment)}</p><small class="muted">${L.esc(rv.created_at)}</small></div>`).join('') : ''}
+      </section>
+
       <section class="card">
         <span class="section-index">SYNTHÈSE CONFIGURATION</span>
         <p><strong>Pages :</strong> ${pages.map(L.esc).join(', ') || '—'}</p>
         <p><strong>Fonctionnalités :</strong> ${feats.map(L.esc).join(', ') || '—'}</p>
         <p><strong>Services complémentaires :</strong> ${services.map(L.esc).join(', ') || '—'}</p>
+        ${p.promo_code ? `<p><strong>Code promotionnel appliqué :</strong> ${L.esc(p.promo_code)} (-${L.money(p.discount_amount)})</p>` : ''}
       </section>`;
 
     appPage(req, res, p.name, html, { active: 'app' });
@@ -451,6 +495,32 @@ function registerClientPortal(app, { requireAuth, appPage, msg, audit }) {
     if (!message) return res.status(400).send('Message vide.');
     db.prepare("INSERT INTO project_messages (project_id, sender_role, sender_name, message) VALUES (?, 'client', ?, ?)").run(p.id, req.user.name || req.user.email, message);
     res.redirect(`/app/projets/${p.id}?ok=message_sent#messages`);
+  });
+
+  // Satisfaction, réclamation ou demande de remboursement
+  app.post('/app/projets/:id/avis', requireAuth, (req, res) => {
+    const p = db.prepare('SELECT id, name FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+    if (!p) return res.status(404).send('Projet introuvable.');
+    const kind = ['satisfaction', 'reclamation', 'remboursement'].includes(req.body.kind) ? req.body.kind : 'satisfaction';
+    const rating = Number(req.body.rating);
+    const comment = typeof req.body.comment === 'string' ? req.body.comment.trim().slice(0, 2000) : '';
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5 || !comment) {
+      return res.status(400).send('Saisissez une note de 1 à 5 et votre commentaire.');
+    }
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare('INSERT INTO project_satisfaction (project_id, user_id, rating, comment, kind) VALUES (?, ?, ?, ?, ?)').run(p.id, req.user.id, rating, comment, kind);
+      if (kind !== 'satisfaction') {
+        db.prepare("INSERT INTO support_tickets (user_id, category, subject, message) VALUES (?, 'facturation', ?, ?)").run(
+          req.user.id,
+          `${kind === 'remboursement' ? 'Demande remboursement' : 'Réclamation'} — Projet #${p.id} (${p.name})`,
+          `Note : ${rating}/5 · ${comment}`
+        );
+      }
+      audit(req.user.id, `retour client (${kind})`);
+      db.exec('COMMIT');
+    } catch (err) { db.exec('ROLLBACK'); throw err; }
+    res.redirect(`/app/projets/${p.id}?ok=review_saved#avis`);
   });
 }
 

@@ -4,6 +4,7 @@ const L = require('./lib');
 const V = require('./views');
 const Mail = require('./mail');
 const Studio = require('./site-studio-data');
+const CommercialPages = require('./web-commercial-pages');
 
 function registerPublicPages(app, { page, msg }) {
   // 1. Portfolio démo (/realisations)
@@ -161,7 +162,8 @@ function registerPublicPages(app, { page, msg }) {
           <p>${L.esc(content.pricing_intro)}</p>
           <div class="cta-row">
             <a class="btn btn-primary btn-lg" href="/configurateur">Estimer mon projet en 7 étapes →</a>
-            <a class="btn btn-outline btn-lg" href="/choisir">Comparer selon mon budget</a>
+            <a class="btn btn-outline btn-lg" href="/comparer">Comparateur &amp; étude marché</a>
+            <a class="btn btn-ghost btn-lg" href="/choisir">Par budget</a>
           </div>
         </div>
         ${V.moneyMotion()}
@@ -229,6 +231,8 @@ function registerPublicPages(app, { page, msg }) {
           }).join('')}
         </div>
       </section>
+
+      ${CommercialPages.renderTarifsCommercialAddons()}
 
       <div class="pricing-ending">
         <h2>Prêt à chiffrer votre site ?</h2>

@@ -5,7 +5,9 @@ const Payments = require('./payments');
 const Passport = require('./project-passport');
 const Studio = require('./site-studio-data');
 const W = require('./workspace-list');
+const CS = require('./commercial-strategy');
 const { renderTimeline8 } = require('./web-client-portal');
+const { registerAdminStrategy } = require('./web-admin-strategy');
 
 const PROJECT_STATUSES = ['devis demandé', 'à étudier', 'devis transmis', 'en cours', 'terminé', 'refusé'];
 
@@ -17,6 +19,10 @@ function adminSubNav(current) {
   const items = [
     ['/admin', 'Vue d’ensemble'],
     ['/admin/projets', 'Demandes & projets'],
+    ['/admin/catalogue', 'Catalogue & promos'],
+    ['/admin/strategie', 'Marché & rentabilité'],
+    ['/admin/indicateurs', 'Alertes & KPIs'],
+    ['/admin/conformite', 'TVA & légal'],
     ['/admin/tarifs', 'Tarifs & options'],
     ['/admin/modeles', 'Modèles & styles'],
     ['/admin/realisations', 'Portfolio démo'],
@@ -29,6 +35,8 @@ function adminSubNav(current) {
 }
 
 function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
+  registerAdminStrategy(app, { requireAdmin, appPage, msg, audit, adminSubNav });
+
   // Tableau de bord admin spécialisé
   app.get('/admin', requireAdmin, (req, res) => {
     const requests = db.prepare("SELECT COUNT(*) c FROM projects WHERE status != 'brouillon'").get().c;
@@ -37,16 +45,24 @@ function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
     const tickets = db.prepare("SELECT COUNT(*) c FROM support_tickets WHERE status = 'ouvert'").get().c;
     const users = db.prepare('SELECT COUNT(*) c FROM users').get().c;
     const recent = db.prepare("SELECT p.*, u.email, u.name AS client_name FROM projects p JOIN users u ON u.id = p.user_id WHERE p.status != 'brouillon' ORDER BY p.updated_at DESC, p.id DESC LIMIT 5").all();
+    const { alerts } = CS.getAdminAlertsAndSuggestions();
 
     appPage(req, res, 'Administration', `
       ${adminSubNav('/admin')}
       <h1>Administration · Studio Création de Sites</h1>
-      <p class="muted">Gérez sans toucher au code vos demandes clients, devis, suivis en 8 étapes, tarifs, options, styles graphiques, réalisations démo et contenus des pages.</p>
+      <p class="muted">Gérez sans toucher au code vos demandes clients, devis, suivis en 8 étapes, catalogue unifié, rentabilité, étude de marché, promotions conformes, tarifs, options et mentions légales.</p>
+      ${alerts.length ? `<div class="alert err"><strong>${alerts.length} alerte(s) commerciale(s) ou légale(s) :</strong> ${L.esc(alerts[0].title)} — <a href="/admin/indicateurs">Voir toutes les alertes &amp; KPIs →</a></div>` : ''}
       <div class="grid-4">
         <div class="card"><div class="price">${requests}</div><p>Projets envoyés</p></div>
         <div class="card"><div class="price">${pendingQuotes}</div><p>Devis en attente</p></div>
         <div class="card"><div class="price">${openRevs}</div><p>Modifs ouvertes</p></div>
         <div class="card"><div class="price">${tickets}</div><p>Messages contact</p></div>
+      </div>
+      <div class="cta-row" style="margin-bottom:18px;">
+        <a class="btn btn-primary" href="/admin/catalogue">Catalogue, packs &amp; promos</a>
+        <a class="btn btn-outline" href="/admin/strategie">Étude marché &amp; rentabilité</a>
+        <a class="btn btn-outline" href="/admin/indicateurs">Indicateurs &amp; historique prix</a>
+        <a class="btn btn-outline" href="/admin/conformite">TVA &amp; mentions légales</a>
       </div>
       <div class="card">
         <h2>Dernières demandes reçues (${users} compte(s) inscrits)</h2>
@@ -113,6 +129,7 @@ function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
     const versions = db.prepare('SELECT * FROM project_versions WHERE project_id = ? ORDER BY id DESC').all(p.id);
     const messages = db.prepare('SELECT * FROM project_messages WHERE project_id = ? ORDER BY id ASC').all(p.id);
     const testOffer = db.prepare('SELECT * FROM test_payment_offers WHERE project_id = ?').get(p.id);
+    const orderFin = CS.getOrderFinancialSheet(p.id);
 
     appPage(req, res, 'Admin — ' + p.name, `
       ${adminSubNav('/admin/projets')}
@@ -247,6 +264,24 @@ function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
         </section>
       </div>
 
+      <section class="card">
+        <h2>Suivi financier &amp; marge réelle du dossier</h2>
+        <div class="grid-4">
+          <div><small class="muted">Montant devis / commande</small><br><strong>${L.money(orderFin.quotedTotal)}</strong></div>
+          <div><small class="muted">Encaissé réel</small><br><strong>${L.money(orderFin.paidTotal)}</strong> (reste : ${L.money(orderFin.remainingDue)})</div>
+          <div><small class="muted">Dépenses &amp; frais enregistrés</small><br><strong>${L.money(orderFin.recordedExpenses)}</strong> (+ Stripe ~${L.money(orderFin.estPaymentFee)})</div>
+          <div><small class="muted">Résultat réel / projeté</small><br><strong>${L.money(orderFin.netRealizedBeforeTax)}</strong> <small>(projeté : ${L.money(orderFin.netProjectedBeforeTax)})</small></div>
+        </div>
+        ${p.promo_code || p.pack_slug ? `<p class="muted" style="margin-top:8px;">Avantage appliqué : ${p.pack_slug ? `Pack ${L.esc(p.pack_slug)} ` : ''}${p.promo_code ? `Promo ${L.esc(p.promo_code)} (-${L.money(p.discount_amount)})` : ''}</p>` : ''}
+        <form method="POST" action="/admin/projets/${p.id}/depense" class="inline-form" style="margin-top:12px;">
+          <input name="label" maxlength="160" placeholder="Coût réel (ex : 4h temps créa, domaine, plugin)" required>
+          <select name="category"><option value="temps">Temps / main d’œuvre</option><option value="prestataire">Prestataire externe</option><option value="outil">Outil / licence</option><option value="autre">Autre coût</option></select>
+          <input name="amount" type="number" min="0" step="0.01" placeholder="Montant €" required>
+          <button class="btn btn-outline" type="submit">Ajouter un coût au dossier</button>
+        </form>
+        ${orderFin.expenses.length ? `<ul class="clean-list" style="margin-top:10px;">${orderFin.expenses.map(ex => `<li>${L.esc(ex.label)} (${L.esc(ex.category)}) : <strong>${L.money(ex.amount)}</strong> — ${L.esc(ex.created_at)}</li>`).join('')}</ul>` : ''}
+      </section>
+
       ${Payments.isConfigured() ? `
       <section class="card">
         <h2>Paiement expérimental Stripe test</h2>
@@ -362,6 +397,18 @@ function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
     res.redirect(`/admin/projets/${p.id}?ok=1`);
   });
 
+  app.post('/admin/projets/:id/depense', requireAdmin, (req, res) => {
+    const p = db.prepare("SELECT id FROM projects WHERE id = ? AND status != 'brouillon'").get(req.params.id);
+    if (!p) return res.status(404).send('Projet introuvable.');
+    const label = String(req.body.label || '').trim().slice(0, 160);
+    const category = ['temps', 'prestataire', 'outil', 'autre'].includes(req.body.category) ? req.body.category : 'autre';
+    const amount = Number(req.body.amount);
+    if (!label || !Number.isFinite(amount) || amount < 0 || amount > 1000000) return res.status(400).send('Coût invalide.');
+    db.prepare('INSERT INTO project_expenses (project_id, label, category, amount) VALUES (?, ?, ?, ?)').run(p.id, label, category, Math.round(amount * 100) / 100);
+    audit(req.user.id, `coût dossier #${p.id} enregistré`);
+    res.redirect(`/admin/projets/${p.id}?ok=1`);
+  });
+
   // Tarifs, formules, options et délais administrables
   app.get('/admin/tarifs', requireAdmin, (req, res) => {
     const pricing = getPricing();
@@ -430,13 +477,19 @@ function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
     const basePrice = Number(req.body.base_price);
     const pages = Number(req.body.included_pages);
     if (!Number.isFinite(basePrice) || basePrice < 0 || !Number.isInteger(pages) || pages < 1) return res.status(400).send('Formule invalide.');
+    const oldPkg = db.prepare('SELECT slug, name, base_price, is_quote_only FROM site_packages WHERE id = ?').get(req.params.id);
     const highlights = String(req.body.highlights || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 12);
     db.prepare('UPDATE site_packages SET name = ?, price_label = ?, base_price = ?, included_pages = ?, delay_label = ?, tagline = ?, highlights_json = ?, active = ? WHERE id = ?')
       .run(String(req.body.name || '').trim().slice(0, 80), String(req.body.price_label || '').trim().slice(0, 60), basePrice, pages, String(req.body.delay_label || '').trim().slice(0, 80), String(req.body.tagline || '').trim().slice(0, 200), JSON.stringify(highlights), req.body.active === '0' ? 0 : 1, req.params.id);
-    // Synchroniser aussi le tarif de base associé
-    const pkg = db.prepare('SELECT slug, is_quote_only FROM site_packages WHERE id = ?').get(req.params.id);
-    const keyMap = { 'site-vitrine': 'site_essentiel', 'site-professionnel': 'site_pro', 'site-ecommerce': 'site_ecommerce', 'site-sur-mesure': 'site_premium' };
-    if (pkg && keyMap[pkg.slug] && !pkg.is_quote_only) setPricing(keyMap[pkg.slug], String(basePrice));
+    // Synchroniser aussi le tarif de base associé + catalogue commercial unifié
+    const keyMap = { 'site-vitrine': 'site_essentiel', 'site-professionnel': 'site_pro', 'site-ecommerce': 'site_ecommerce', 'site-sur-mesure': 'site_sur_mesure' };
+    if (oldPkg) {
+      CS.recordPriceChange('package', oldPkg.slug, oldPkg.name, oldPkg.base_price, basePrice, req.user, 'Modification formule page Tarifs');
+      if (keyMap[oldPkg.slug] && !oldPkg.is_quote_only) {
+        setPricing(keyMap[oldPkg.slug], String(basePrice));
+        CS.syncPricingToCommercialCatalog(getPricing(), req.user, 'Synchronisation depuis Formule');
+      }
+    }
     res.redirect('/admin/tarifs?ok=1');
   });
 
@@ -457,10 +510,16 @@ function registerAdminStudio(app, { requireAdmin, appPage, msg, audit }) {
     const price = Number(req.body.price);
     const days = Number(req.body.delay_days);
     if (!/^[1-9]\d*$/.test(req.params.id) || !Number.isFinite(price) || price < 0 || !Number.isInteger(days) || days < 0) return res.status(400).send('Option invalide.');
+    const oldOpt = db.prepare('SELECT opt_key, name, price FROM site_options WHERE id = ?').get(req.params.id);
     db.prepare('UPDATE site_options SET name = ?, price = ?, delay_days = ?, description = ?, external_note = ?, active = ? WHERE id = ?')
       .run(String(req.body.name || '').trim().slice(0, 120), Math.round(price * 100) / 100, days, String(req.body.description || '').slice(0, 400), String(req.body.external_note || '').slice(0, 400), req.body.active === '0' ? 0 : 1, req.params.id);
-    const opt = db.prepare('SELECT opt_key FROM site_options WHERE id = ?').get(req.params.id);
-    if (opt && Studio.OPT_PRICING_MAP[opt.opt_key]) setPricing(Studio.OPT_PRICING_MAP[opt.opt_key], String(price));
+    if (oldOpt) {
+      CS.recordPriceChange('option', oldOpt.opt_key, oldOpt.name, oldOpt.price, price, req.user, 'Modification option configurateur');
+      if (Studio.OPT_PRICING_MAP[oldOpt.opt_key]) {
+        setPricing(Studio.OPT_PRICING_MAP[oldOpt.opt_key], String(price));
+        CS.syncPricingToCommercialCatalog(getPricing(), req.user, 'Synchronisation depuis Option');
+      }
+    }
     res.redirect('/admin/tarifs?ok=1');
   });
 
